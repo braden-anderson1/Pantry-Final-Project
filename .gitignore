@@ -1,0 +1,35 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+class-endpoints.txt
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# Runtime data: SQLite databases, API caches, user uploads, logs
+data/
+*.db
+*.sqlite
+*.sqlite3
+logs/
+*.log
+
+# Editor / OS cruft
+.DS_Store
+.idea/
+.vscode/

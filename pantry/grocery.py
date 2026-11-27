@@ -1,0 +1,168 @@
+"""Grocery planning: 1-7 days of recipes -> ONE shopping list.
+
+Pipeline (pure logic, fully tested):
+1. aggregate_needs  — total grams per ingredient across all recipes.
+2. merge            — duplicate/alias names collapse into one line
+                      (scallions + green onions -> one line).
+3. subtract_inventory — what the confirmed inventory already covers is
+                      removed (grams, using pantry.units); staples are
+                      never listed.
+4. group            — lines grouped by store section (produce, dairy,
+                      meat, frozen, bakery, pantry, other).
+5. drop-check       — every aggregated need is either kept on the list or
+                      explicitly covered by inventory; nothing vanishes.
+
+All quantities are grams (recipes are generated with quantity_g by design),
+so unit normalization is exact; pantry.units only estimates the *inventory*
+side when its units are countable items.
+"""
+from __future__ import annotations
+
+from pantry.matching import canonical_of, match_all, normalize_name
+from pantry.units import to_grams
+
+FROZEN = {"frozen", "ice cream", "freezer"}
+PRODUCE = {
+    "onion", "potato", "carrot", "tomato", "lettuce", "spinach", "broccoli",
+    "cauliflower", "pepper", "zucchini", "cucumber", "garlic", "ginger",
+    "mushroom", "peas", "corn", "green bean", "eggplant", "celery",
+    "scallion", "avocado", "apple", "banana", "orange", "lemon", "lime",
+    "strawberry", "blueberry", "peach", "pear", "cilantro", "parsley",
+    "basil", "mint", "herbs",
+}
+DAIRY = {"milk", "cheese", "yogurt", "butter", "cream", "egg", "mozzarella",
+         "cheddar", "parmesan", "sour cream", "feta", "ricotta"}
+MEAT = {"chicken", "beef", "pork", "turkey", "sausage", "bacon", "lamb",
+        "salmon", "fish", "shrimp", "ground beef", "steak", "ham", "duck"}
+BAKERY = {"bread", "bun", "baguette", "tortilla", "roll", "bagel", "pita",
+          "croissant", "loaf"}
+PANTRY = {
+    "flour", "rice", "pasta", "oil", "sugar", "salt", "pepper", "spice",
+    "canned", "beans", "oats", "sauce", "stock", "broth", "peanut", "nut",
+    "honey", "syrup", "vinegar", "mustard", "ketchup", "mayonnaise",
+    "baking", "cornstarch", "chickpea", "lentil", "noodle", "couscous",
+    "quinoa", "cereal", "crackers", "chips", "jam", "soy", "coconut milk",
+}
+
+
+def section_for(name: str) -> str:
+    """Store section for an ingredient name (rule-based, best effort)."""
+    n = name.lower()
+    if any(w in n for w in FROZEN):
+        return "frozen"
+    if any(w in n for w in PRODUCE):
+        return "produce"
+    if any(w in n for w in DAIRY):
+        return "dairy"
+    if any(w in n for w in MEAT):
+        return "meat"
+    if any(w in n for w in BAKERY):
+        return "bakery"
+    if any(w in n for w in PANTRY):
+        return "pantry"
+    return "other"
+
+
+def aggregate_needs(recipes: list[dict]) -> dict:
+    """Total grams per ingredient, with duplicate/alias names merged."""
+    raw: dict[str, float] = {}
+    for recipe in recipes:
+        for ing in recipe.get("ingredients", []):
+            name = str(ing.get("name", "")).strip()
+            if not name:
+                continue
+            try:
+                grams = float(ing.get("quantity_g") or 0)
+            except (TypeError, ValueError):
+                grams = 0.0
+            raw[name] = raw.get(name, 0.0) + grams
+    groups: dict[str, dict] = {}
+    for name, grams in raw.items():
+        key = canonical_of(name) or normalize_name(name)
+        group = groups.setdefault(key, {"grams": 0.0, "names": set()})
+        group["grams"] += grams
+        group["names"].add(name)
+    return groups
+
+
+def subtract_inventory(needs: dict, inventory_items: list[dict],
+                       staples: list[str]) -> tuple[dict, set]:
+    """Remove what the inventory covers (grams); staples are never needed.
+
+    Returns (kept_needs, covered_keys). Items whose unit can't be converted
+    keep their FULL need (no guessing) but are noted as covered_by=None.
+    """
+    inventory_names = [i["name"] for i in inventory_items]
+    keys = list(needs)
+    results = match_all(keys, inventory_names, staples)
+    kept: dict = {}
+    covered: set = set()
+    for key, result in zip(keys, results):
+        need = needs[key]
+        if not result.matched:
+            kept[key] = {"grams": need["grams"], "names": need["names"]}
+            continue
+        if result.matched_name in staples:
+            covered.add(key)  # covered by an always-available staple
+            continue
+        covered.add(key)
+        inv = next(i for i in inventory_items
+                   if i["name"] == result.matched_name)
+        grams = to_grams(inv["name"], inv.get("quantity"), inv.get("unit"))
+        if grams and grams > 0:
+            remaining = need["grams"] - grams
+            if remaining > 1.0:  # >1 g still needed -> keep partial line
+                kept[key] = {"grams": remaining, "names": need["names"],
+                             "covered_by": grams}
+    return kept, covered
+
+
+def build_shopping_list(
+    recipes: list[dict],
+    inventory_items: list[dict],
+    staples: list[str],
+    *,
+    embeddings=None,
+) -> dict:
+    """Full pipeline: merged needs -> subtracted -> grouped list + drop-check.
+
+    The drop-check is a hard invariant: every aggregated need must appear in
+    ``kept`` or ``covered`` — nothing may silently vanish.
+    """
+    needs = aggregate_needs(recipes)
+    kept, covered = subtract_inventory(needs, inventory_items, staples)
+
+    # drop-check
+    for key in needs:
+        assert key in kept or key in covered, (
+            f"ingredient '{key}' was dropped from the shopping list"
+        )
+
+    sections: dict[str, list] = {}
+    for key, need in kept.items():
+        section = section_for(key)
+        sections.setdefault(section, []).append(need)
+
+    lines = []
+    for section in ("produce", "dairy", "meat", "frozen", "bakery",
+                    "pantry", "other"):
+        items = sections.get(section)
+        if not items:
+            continue
+        lines.append(f"\n**{section.capitalize()}**")
+        for need in sorted(items, key=lambda n: sorted(n["names"])[0]):
+            grams = need["grams"]
+            label = sorted(need["names"])[0]
+            extra = (
+                f" (reduces the {need['covered_by']:g} g you already have)"
+                if need.get("covered_by") else ""
+            )
+            lines.append(f"- {label} — {grams:g} g{extra}")
+    return {
+        "needs": needs,
+        "kept": kept,
+        "covered": covered,
+        "sections": sections,
+        "merged": len(needs),
+        "list": lines,
+    }

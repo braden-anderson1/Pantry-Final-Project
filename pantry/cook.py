@@ -1,0 +1,415 @@
+"""Cook Now: recipe generation from inventory, through the verification layer.
+
+The regenerate-on-failure loop lives here: every generated recipe is verified
+(inventory / macros / price); on failure the SPECIFIC errors are sent back to
+the model and it tries again, up to ``attempts`` (default 3). The last
+attempt is always returned — if it did not pass, the caller must label it
+UNVERIFIED and show the unresolved errors. Nothing in this module ever marks
+an unverified recipe as verified.
+"""
+from __future__ import annotations
+
+from pantry.clients.base import ServiceError
+from pantry.verify import MACRO_FIELDS, VerifyReport, verify_recipe
+
+RECIPE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "servings": {"type": "integer"},
+        "ingredients": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "quantity_g": {"type": "number"},
+                    "note": {"type": "string"},
+                },
+                "required": ["name", "quantity_g"],
+            },
+        },
+        "instructions": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["title", "servings", "ingredients", "instructions"],
+}
+
+SUBSTITUTE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "substitutes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "ingredient": {"type": "string"},
+                    "replacement": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["ingredient", "replacement", "reason"],
+            },
+        }
+    },
+    "required": ["substitutes"],
+}
+
+HEAT_PHRASES = {
+    0: "no heat (mild)",
+    1: "very mild",
+    2: "mild",
+    3: "medium",
+    4: "spicy",
+    5: "very spicy",
+}
+
+
+class CookNowError(ServiceError):
+    """Recoverable Cook Now failure (empty inventory, service down, ...)."""
+
+
+def heat_phrase(heat: int) -> str:
+    return HEAT_PHRASES.get(int(heat), HEAT_PHRASES[1])
+
+
+def _ingredient_block(items, use_soon: bool) -> str:
+    def sort_key(item):
+        days = item.get("days_left")
+        if not use_soon:
+            return (False, 0)
+        # None (unknown expiry) sorts AFTER known days-left in use-soon mode
+        return (days is None, days if days is not None else 10**9)
+
+    ordered = sorted(items, key=sort_key)
+    lines = []
+    for item in ordered:
+        name = item["name"]
+        days = item.get("days_left")
+        when = f" (use within {days} days)" if use_soon and days is not None else ""
+        lines.append(f"- {name}{when}")
+    return "\n".join(lines)
+
+
+def build_cook_prompt(
+    items,
+    staples,
+    *,
+    heat: int = 0,
+    use_soon: bool = False,
+    macro_targets: dict | None = None,
+    budget: dict | None = None,
+    feedback: str = "",
+) -> str:
+    """Prompt for one recipe, inventory-only, quantities in grams."""
+    parts = [
+        "You are a home cook who NEVER invents ingredients. Build one recipe "
+        "using ONLY the available ingredients below (you may also use the "
+        "staples, which are always available).",
+        "",
+        "Available ingredients:",
+        _ingredient_block(items, use_soon),
+        "",
+        f"Always-available staples: {', '.join(staples) if staples else 'none'}",
+        "",
+        f"Spiciness target: {heat_phrase(heat)} (scale 0-5).",
+    ]
+    if use_soon:
+        parts.append(
+            "PRIORITY: use the items marked '(use within N days)' first — "
+            "they will spoil soonest."
+        )
+    if macro_targets:
+        parts.append(
+            "Macro targets per serving: "
+            + ", ".join(f"{k}={v}g" for k, v in macro_targets.items()
+                        if k != "tolerance_pct")
+            + " within the given tolerance."
+        )
+        parts.append(
+            "Adjust the serving count and ingredient quantities so the "
+            "per-serving macros land close to those targets."
+        )
+    if budget:
+        parts.append(f"Budget: recipe should cost no more than ${budget.get('max_cost', 0):.2f}.")
+    parts += [
+        "",
+        "Requirements:",
+        "- Every ingredient name MUST be one of the available ingredients or "
+        "staples (exact names, e.g. 'whole milk', 'eggs').",
+        "- EVERY ingredient has a quantity in GRAMS as quantity_g (yes, even "
+        "eggs and spices).",
+        "- servings is the number of servings; ingredients are totals for the "
+        "whole recipe, not per serving.",
+        "- Respond with JSON only: {title, servings, ingredients: "
+        "[{name, quantity_g, note?}], instructions: [strings]}.",
+    ]
+    if feedback:
+        parts += ["", "Your previous attempt failed verification. Fix it:",
+                  feedback.strip()]
+    return "\n".join(parts)
+
+
+def scale_to_targets(recipe: dict, macro_data: dict, macro_targets: dict) -> dict:
+    """Deterministically rescale ingredient quantities so per-serving macros
+    satisfy ALL set targets within tolerance, when a feasible scale factor
+    exists.
+
+    Macros are linear in grams, so a uniform portion-scale factor is exact
+    math — no model involved. The factor chosen is the smallest reduction
+    that brings every over-target macro within its upper bound (composition
+    stays the model's job via the feedback loop). Returns an unchanged deep
+    copy when the recipe already fits, no targets are set, or no feasible
+    factor exists.
+    """
+    import copy
+
+    tolerance = float(macro_targets.get("tolerance_pct", 10.0)) / 100.0
+    total = macro_data.get("total", {}) or {}
+    servings = max(1, int(recipe.get("servings", 1)))
+    per_serving = {
+        k: (total.get(k) or 0.0) / servings for k in MACRO_FIELDS
+    }
+    # feasible factor must keep every macro within [low, high] bounds
+    upper = None
+    feasible = True
+    for k in MACRO_FIELDS:
+        target = macro_targets.get(k)
+        if not target:
+            continue
+        high = target * (1 + tolerance)
+        low = target * (1 - tolerance)
+        actual = per_serving.get(k, 0.0)
+        if low <= actual <= high:
+            continue
+        need = high / actual if actual > 0 else None
+        if need is None:
+            feasible = False
+            break
+        upper = need if upper is None else min(upper, need)
+    if not feasible or upper is None:
+        return copy.deepcopy(recipe)
+    factor = min(4.0, max(0.25, upper))
+    if abs(factor - 1.0) < 0.01:
+        return copy.deepcopy(recipe)
+    new_recipe = copy.deepcopy(recipe)
+    for ing in new_recipe.get("ingredients", []):
+        qty = ing.get("quantity_g")
+        if qty:
+            ing["quantity_g"] = round(float(qty) * factor, 1)
+    return new_recipe
+
+
+# Backwards-compatible alias used by earlier callers/tests.
+scale_to_energy_target = scale_to_targets
+
+
+def generate_recipe(
+    clients,
+    db,
+    *,
+    heat: int = 0,
+    use_soon: bool = False,
+    attempts: int = 3,
+    macro_targets: dict | None = None,
+    budget: dict | None = None,
+) -> tuple[dict, list[VerifyReport]]:
+    """Generate + verify a recipe from the confirmed inventory.
+
+    Returns (recipe, reports); reports[-1] is the final attempt. The caller
+    must show UNVERIFIED (with reports[-1].errors) unless reports[-1].passed.
+    """
+    items = db.list_items()
+    if not items:
+        raise CookNowError(
+            "Your inventory is empty. Add items in the Inventory tab first."
+        )
+    staples = db.get_staples()
+    inventory_names = [i["name"] for i in items]
+    prompt = build_cook_prompt(
+        items, staples, heat=heat, use_soon=use_soon,
+        macro_targets=macro_targets, budget=budget,
+    )
+    reports: list[VerifyReport] = []
+    recipe: dict = {}
+    for attempt in range(1, attempts + 1):
+        recipe = clients.qwen.chat_json(
+            [{"role": "user", "content": prompt}],
+            schema=RECIPE_SCHEMA,
+            temperature=0.3,
+        )
+        report = _verify(clients, recipe, inventory_names, staples,
+                         macro_targets, budget, attempt)
+        reports.append(report)
+        if report.passed:
+            break
+        # Portion-size correction is exact math: rescale grams to the energy
+        # target and re-verify before asking the model to try again.
+        if macro_targets:
+            scaled = scale_to_targets(recipe, report.macros or {},
+                                      macro_targets)
+            scaled_report = _verify(clients, scaled, inventory_names, staples,
+                                    macro_targets, budget, attempt)
+            if scaled_report.passed:
+                return scaled, [*reports, scaled_report]
+        feedback = "\n".join(f"- {e}" for e in report.errors)
+        if macro_targets:
+            feedback += (
+                "\n- Rule: a passing recipe must satisfy ALL macro targets "
+                "simultaneously. Composition matters: use more protein-rich "
+                "or fewer heavy ingredients if a macro is too low or too high."
+            )
+            rows = (report.macros or {}).get("per_ingredient", [])
+            if rows:
+                feedback += (
+                    "\n- USDA macro totals per ingredient in your last recipe "
+                    "(use these to rebalance):\n"
+                    + "\n".join(
+                        f"    {r['name']} {r['quantity_g']:g}g: "
+                        f"{r['energy_kcal']:.0f} kcal, P {r['protein_g']:.1f}g, "
+                        f"C {r['carbs_g']:.1f}g, F {r['fat_g']:.1f}g"
+                        for r in rows
+                    )
+                )
+        prompt = build_cook_prompt(
+            items, staples, heat=heat, use_soon=use_soon,
+            macro_targets=macro_targets, budget=budget, feedback=feedback,
+        )
+    return recipe, reports
+
+
+def revise_recipe(
+    clients,
+    db,
+    recipe: dict,
+    instruction: str,
+    *,
+    attempts: int = 3,
+    macro_targets: dict | None = None,
+    budget: dict | None = None,
+) -> tuple[dict, list[VerifyReport]]:
+    """Apply a user instruction (swap/remove an ingredient) and re-verify."""
+    items = db.list_items()
+    staples = db.get_staples()
+    inventory_names = [i["name"] for i in items]
+    prompt = (
+        "Revise this recipe exactly as instructed, keeping the JSON shape "
+        f"({{title, servings, ingredients: [{{name, quantity_g, note?}}], "
+        "instructions}}). Use ONLY ingredients from the available list: "
+        f"{', '.join(inventory_names)} plus staples ({', '.join(staples)}). "
+        "Keep every quantity in grams for the whole recipe.\n\n"
+        f"Recipe: {recipe}\n\nInstruction: {instruction}"
+    )
+    reports: list[VerifyReport] = []
+    for attempt in range(1, attempts + 1):
+        revised = clients.qwen.chat_json(
+            [{"role": "user", "content": prompt}],
+            schema=RECIPE_SCHEMA,
+            temperature=0.3,
+        )
+        report = _verify(clients, revised, inventory_names, staples,
+                         macro_targets, budget, attempt)
+        reports.append(report)
+        if report.passed:
+            return revised, reports
+        feedback = "\n".join(f"- {e}" for e in report.errors)
+        prompt += f"\n\nYour previous revision failed: {feedback}. Fix it."
+    return revised, reports  # noqa: F821  (defined in the loop)
+
+
+def suggest_substitutes(clients, db, recipe: dict) -> list[dict]:
+    """Ask the model which inventory items could replace each ingredient."""
+    items = db.list_items()
+    inventory_names = [i["name"] for i in items]
+    prompt = (
+        "For each ingredient of this recipe, suggest ONE substitute from the "
+        "available inventory list where one makes sense (same role in the "
+        "dish: e.g. another dairy for dairy, another herb for herbs). "
+        "Refuse (no entry) when nothing fits. Return JSON "
+        '{substitutes: [{ingredient, replacement, reason}]}.\n'
+        f"Available: {', '.join(inventory_names)}\nRecipe: {recipe}"
+    )
+    data = clients.qwen.chat_json(
+        [{"role": "user", "content": prompt}],
+        schema=SUBSTITUTE_SCHEMA,
+        temperature=0.0,
+    )
+    subs = []
+    for s in data.get("substitutes", []):
+        if (s.get("ingredient") and s.get("replacement")
+                and s["replacement"] in inventory_names):
+            subs.append(s)
+    return subs
+
+
+def format_recipe_markdown(recipe: dict, report) -> str:
+    """Render a recipe + its verification report for the UI."""
+    if not recipe:
+        return "_No recipe yet._"
+    title = recipe.get("title", "Untitled")
+    servings = recipe.get("servings", 1)
+    lines = [f"### {title} — {servings} serving(s)"]
+    lines.append("")
+    lines.append("**Ingredients**")
+    for ing in recipe.get("ingredients", []):
+        qty = ing.get("quantity_g")
+        qty_txt = f"{qty:g} g" if qty is not None else ""
+        note = f"  _{ing.get('note')}_" if ing.get("note") else ""
+        lines.append(f"- {ing['name']} — {qty_txt}{note}")
+    lines.append("")
+    steps = recipe.get("instructions", [])
+    if steps:
+        lines.append("**Instructions**")
+        for i, step in enumerate(steps, 1):
+            lines.append(f"{i}. {step}")
+        lines.append("")
+    lines.append("---")
+    lines.append(format_report_markdown(report))
+    return "\n".join(lines)
+
+
+def format_report_markdown(report) -> str:
+    """Verification report block (checks, attempts, sources, errors)."""
+    if report is None:
+        return "_No verification run yet._"
+    status = "✅ **VERIFIED** — every check passed" if report.passed \
+        else "⛔ **UNVERIFIED** — see errors below"
+    lines = ["**Verification report**", status]
+    lines.append(f"- attempts used: {report.attempts}")
+    emoji = {"ok": "✅", "failed": "⛔", "unavailable": "🚫"}
+    for name, check in report.checks.items():
+        icon = emoji.get(check.status, "❔")
+        details = f": {'; '.join(check.detail)}" if check.detail else ""
+        lines.append(f"- {icon} {name}: {check.status}{details}")
+    macros = report.macros or {}
+    if macros.get("per_serving"):
+        ms = macros["per_serving"]
+        lines.append(
+            "- macros/serving: "
+            f"{ms.get('energy_kcal', 0):.0f} kcal, protein "
+            f"{ms.get('protein_g', 0):.1f} g, carbs {ms.get('carbs_g', 0):.1f} g, "
+            f"fat {ms.get('fat_g', 0):.1f} g (computed from USDA per 100 g)"
+        )
+    if report.cost_total is not None:
+        lines.append(f"- estimated total cost: ${report.cost_total:.2f} "
+                     "(Kroger prices, store location)")
+    if report.sources:
+        lines.append("- sources: " + "; ".join(report.sources))
+    if report.errors:
+        lines.append("")
+        lines.append("**Unresolved errors**")
+        lines.extend(f"- {e}" for e in report.errors)
+    return "\n".join(lines)
+
+
+def _verify(clients, recipe, inventory_names, staples,
+            macro_targets, budget, attempt) -> VerifyReport:
+    return verify_recipe(
+        recipe,
+        inventory=inventory_names,
+        staples=staples,
+        usda_client=clients.usda,
+        kroger_client=clients.kroger,
+        embeddings=getattr(clients, "embeddings", None),
+        macro_targets=macro_targets,
+        budget=budget,
+        attempts=attempt,
+    )

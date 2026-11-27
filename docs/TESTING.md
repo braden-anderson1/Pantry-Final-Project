@@ -1,0 +1,69 @@
+# Testing
+
+Methodology:
+
+- Automated tests use pytest with **mocked external services** — no real
+  network calls, no real keys. Run with `.venv/bin/pytest -q` from the repo
+  root.
+- There is a separate, clearly labeled **live smoke-test script** that uses
+  the real class endpoints, USDA, and Kroger (added in Milestone 2, run only
+  with real keys present and never as part of CI or the unit suite).
+- The matrix below records actual results only for things that were actually
+  run. Anything not yet run is marked "not run yet" and never claimed as
+  passed.
+
+## Feature matrix
+
+| Feature | Inputs | Expected behavior | Actual result |
+|---------|--------|-------------------|---------------|
+| 1. Inventory scan | fridge/pantry photos (multi-upload) | structured editable list; only confirmed items saved; resize before sending | **RUN**: 6 unit tests (db + scan + UI helpers); live e2e through the UI API: 1x1 PNG → "Found 0 item(s)" (correct), manual row → confirmed → saved, cleared. Photos never written to disk. |
+| 2. Cook Now | inventory + heat slider + use-soon toggle + substitutions | recipes from inventory+staples ONLY; verify before showing; regenerate on failure | **RUN**: 16 unit tests (prompt, verification loop, scaling, substitutions); live: VERIFIED recipe via API with real USDA macros + Kroger total; impossible-target case honestly UNVERIFIED after 3 attempts. |
+| 3. Reverse Engineer | restaurant dish photo | dish id + home recipe + have/missing/to-buy | **RUN**: 7 unit tests; live: synthetic dish image → identified ("Soup with Dumplings"), recipe written, alias-aware comparison + to-buy produced; price check correctly flagged UNVERIFIED for no-price items. |
+| 4. Macros | recipe with gram quantities | USDA-computed macros/serving; targets with tolerance | **RUN**: 14 unit tests (verify) + scaling tests; live: macros/serving shown as USDA-computed (e.g. 805 kcal); target 700±15% → VERIFIED after deterministic scaling; target violations reported with exact numbers. |
+| 5. Grocery planning | 1–7 days of meals | merged, normalized, inventory-subtracted, section-grouped; drop-check | **RUN**: 26 unit tests (units, aggregate/merge/alias, subtraction, sections, drop-check); live: 12 needs → 3 lines, 9 covered, section-grouped. Staple drop-check bug found live, fixed, regression-tested. |
+| 6. Budget | recipes + budget + store ZIP | Kroger cost, out-of-pocket, over-budget flags, re-verified swaps | **RUN**: 8 unit tests (prices, swaps, verification gating); live: over-budget flag shown in reports ($16.02 > $15); swaps offered only when verified+cheaper (USDA rate-limit bursts surface as recoverable messages). |
+| 7. Verification layer | any generated recipe | inventory/macros/price checks, regenerate ≤3×, UNVERIFIED fallback | **RUN**: 14 unit tests; live: VERIFIED and UNVERIFIED paths both observed; report shows attempts, per-check status, sources, unresolved errors; UNVERIFIED never shown as verified (asserted by design + tests). |
+
+## Failure cases
+
+| Failure case | Inputs | Expected behavior | Actual result |
+|--------------|--------|-------------------|---------------|
+| Bad/unreadable image | corrupt or empty upload | clear recoverable error; app keeps running | **RUN**: unit test (ScanError "Could not read image"); live: 1x1 non-food image scanned without crash ("Found 0 item(s)"), scan handler returns friendly message on any exception. |
+| Missing API key | no USDA/Kroger key configured | macros/prices say "unavailable", never invented numbers | **RUN**: unit tests (USDAMissingKeyError, KrogerMissingKeyError → check status "unavailable", recipe still passes as not-failed); UI shows unavailable messages in reports and Settings/Help status. |
+| Recipe fails verification | inventory-missing ingredient, macro/price violation | regenerate with specific errors; UNVERIFIED after attempts exhausted | **RUN**: unit tests (feedback loop, 3 attempts, UNVERIFIED report with errors); live: target violations regenerated 3× then shown UNVERIFIED with exact errors ("energy kcal is 1848.4 kcal, target is 700.0 kcal /- 70.0"); ingredient-missing path exercised in the same live runs. |
+
+## Unit-test coverage so far
+
+| Area | Tests | Result |
+|------|-------|--------|
+| Config: .env loading, env precedence, missing file | 6 | 6 passed |
+| Config: secret redaction (repr, redacted(), redact()) | 5 | 5 passed |
+| Config: class-endpoints parsing, missing port/file | 4 | 4 passed |
+| SQLite cache: roundtrip, TTL, namespaces, persistence, clear | 10 | 10 passed |
+| Qwen client: JSON+schema validation, repair/retry, temp clamp, thinking off, vision parts, 429/timeout recovery, redacted errors | 11 | 11 passed |
+| Embeddings client: shape, retry, redacted errors | 3 | 3 passed |
+| USDA client: search mapping, caching, per-100g macros, 429 retry, missing key, redacted errors | 6 | 6 passed |
+| Kroger client: token reuse, OAuth2 shape, location cache, products, cheapest price, missing creds, 429 retry | 8 | 8 passed |
+| Client factory: wiring, missing endpoints file | 2 | 2 passed |
+| Ingredient matching: normalization, exact/alias/plural, staples, embedding fallback + batching, threshold | 12 | 12 passed |
+| Verification: pass, inventory failures, alias resolution, macro targets ±tolerance, missing USDA data, unavailable keys, budget, unpriced ingredients, error aggregation | 14 | 14 passed |
+| Cook Now: prompt, heat/use-soon, verification loop + feedback, scaling math, substitutions | 16 | 16 passed |
+| Reverse Engineer: identification, comparison (aliases), to-buy, full flow | 7 | 7 passed |
+| Grocery planning + units: merging, subtraction, sections, drop-check, conversions | 26 | 26 passed |
+| Budget & swaps: prices, mechanical swap, re-verified cheaper swaps (macro + price gating) | 8 | 8 passed |
+| Targets: MacroTargets, DB settings (targets/budget/zip), saved plans | 11 | 11 passed |
+| **Total** | **175** | **175 passed** (final run 2026-11-25) |
+
+Run: `.venv/bin/pytest -q` → 175 passed (final run 2026-11-25), no network, no real keys.
+
+## Live smoke test (Milestone 2, 2026-11-24)
+
+`scripts/smoke_test.py` against the REAL class endpoints, USDA, and Kroger
+(real keys, nothing printed): **8/8 passed** — qwen chat_json ({"ok": true},
+thinking off), qwen vision (1x1 red PNG → "red"), embeddings (2 vectors,
+dim 2048), USDA search "milk", USDA nutrients fdc 169999, Kroger location
+(ZIP 80202 → King Soopers Union Station), products, best price ($2.59 milk).
+
+## Known issues
+
+None at this milestone.
