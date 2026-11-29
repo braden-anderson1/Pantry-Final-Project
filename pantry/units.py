@@ -59,3 +59,70 @@ def to_grams(name: str, quantity, unit: str | None) -> float | None:
         if per is not None:
             return qty * per
     return None
+
+
+# -- store package sizes (Kroger "size" strings) -------------------------------
+
+# grams per unit for package labels; fluid units use the density of water
+PACKAGE_FACTORS = {
+    "g": 1.0, "gram": 1.0, "grams": 1.0,
+    "kg": 1000.0,
+    "mg": 0.001,
+    "oz": 28.3495, "ounce": 28.3495, "ounces": 28.3495,
+    "fl oz": 29.5735, "fl. oz": 29.5735, "floz": 29.5735,
+    "lb": 453.592, "lbs": 453.592, "pound": 453.592, "pounds": 453.592,
+    "ml": 1.0, "l": 1000.0, "lt": 1000.0, "liter": 1000.0, "litre": 1000.0,
+    "gal": 3785.41, "gallon": 3785.41,
+    "qt": 946.353, "quart": 946.353,
+    "pt": 473.176, "pint": 473.176,
+}
+
+_SIZE_RE = None
+
+
+def package_grams(size, size_unit=None) -> float | None:
+    """Grams in a store package from a label like '16 oz', '1/2 gal',
+    '2 lb', '32 fl oz' or ('500', 'g'). Counts ('12 ct') and anything
+    unrecognised return None (callers then use the whole package price)."""
+    import re
+
+    global _SIZE_RE
+    if _SIZE_RE is None:
+        units = sorted(PACKAGE_FACTORS, key=len, reverse=True)
+        pattern = "|".join(re.escape(u) for u in units)
+        _SIZE_RE = re.compile(
+            r"(\d+(?:\.\d+)?(?:\s*/\s*\d+)?)\s*(" + pattern + r")\b",
+            re.IGNORECASE)
+    text = f"{size or ''} {size_unit or ''}".strip().lower()
+    if not text:
+        return None
+    match = _SIZE_RE.search(text)
+    if not match:
+        return None
+    qty_txt, unit = match.group(1).replace(" ", ""), match.group(2).lower()
+    try:
+        if "/" in qty_txt:
+            num, den = qty_txt.split("/")
+            qty = float(num) / float(den)
+        else:
+            qty = float(qty_txt)
+    except (ValueError, ZeroDivisionError):
+        return None
+    grams = qty * PACKAGE_FACTORS[unit]
+    return grams if grams > 0 else None
+
+
+def prorated_cost(package_price: float, grams_used: float,
+                  size=None, size_unit=None) -> float:
+    """Cost of the share of a package a recipe uses.
+
+    price x (grams used / package grams). Unknown package size -> the full
+    package price (an estimate that never understates the cost)."""
+    import math
+
+    price = float(package_price or 0.0)
+    pkg = package_grams(size, size_unit)
+    if (not pkg or not grams_used or not math.isfinite(grams_used)
+            or grams_used <= 0):
+        return price
+    return price * (grams_used / pkg)

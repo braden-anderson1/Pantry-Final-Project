@@ -99,12 +99,29 @@ def build_cook_prompt(
     macro_targets: dict | None = None,
     budget: dict | None = None,
     feedback: str = "",
+    avoid_titles: list[str] | None = None,
+    allow_to_buy: bool = False,
 ) -> str:
-    """Prompt for one recipe, inventory-only, quantities in grams."""
+    """Prompt for one recipe, quantities in grams.
+
+    Inventory-only by default (Cook Now). ``allow_to_buy`` lets the model add
+    a few store-bought ingredients (meal planning feeds the shopping list).
+    """
+    if allow_to_buy:
+        opening = (
+            "You are a home cook planning meals. Build one recipe that uses "
+            "the available ingredients below as much as possible (staples are "
+            "always available). You MAY add up to 4 common supermarket "
+            "ingredients the user will buy — never exotic or specialty items."
+        )
+    else:
+        opening = (
+            "You are a home cook who NEVER invents ingredients. Build one "
+            "recipe using ONLY the available ingredients below (you may also "
+            "use the staples, which are always available)."
+        )
     parts = [
-        "You are a home cook who NEVER invents ingredients. Build one recipe "
-        "using ONLY the available ingredients below (you may also use the "
-        "staples, which are always available).",
+        opening,
         "",
         "Available ingredients:",
         _ingredient_block(items, use_soon),
@@ -119,11 +136,16 @@ def build_cook_prompt(
             "they will spoil soonest."
         )
     if macro_targets:
+        def _target(k, v):
+            label = {"energy_kcal": "calories", "protein_g": "protein",
+                     "carbs_g": "carbs", "fat_g": "fat"}.get(k, k)
+            unit = " kcal" if k == "energy_kcal" else " g"
+            return f"{label} {float(v):g}{unit}"
         parts.append(
             "Macro targets per serving: "
-            + ", ".join(f"{k}={v}g" for k, v in macro_targets.items()
+            + ", ".join(_target(k, v) for k, v in macro_targets.items()
                         if k != "tolerance_pct")
-            + " within the given tolerance."
+            + f" (within {float(macro_targets.get('tolerance_pct', 10)):g}%)."
         )
         parts.append(
             "Adjust the serving count and ingredient quantities so the "
@@ -131,11 +153,21 @@ def build_cook_prompt(
         )
     if budget:
         parts.append(f"Budget: recipe should cost no more than ${budget.get('max_cost', 0):.2f}.")
+    if avoid_titles:
+        parts.append(
+            "Already planned (make something clearly DIFFERENT): "
+            + "; ".join(avoid_titles) + ".")
+    name_rule = (
+        "- Use the exact names of available ingredients/staples when you use "
+        "them; name any ingredient to buy plainly (e.g. 'bell pepper')."
+        if allow_to_buy else
+        "- Every ingredient name MUST be one of the available ingredients or "
+        "staples (exact names, e.g. 'whole milk', 'eggs')."
+    )
     parts += [
         "",
         "Requirements:",
-        "- Every ingredient name MUST be one of the available ingredients or "
-        "staples (exact names, e.g. 'whole milk', 'eggs').",
+        name_rule,
         "- EVERY ingredient has a quantity in GRAMS as quantity_g (yes, even "
         "eggs and spices).",
         "- servings is the number of servings; ingredients are totals for the "
@@ -212,6 +244,8 @@ def generate_recipe(
     attempts: int = 3,
     macro_targets: dict | None = None,
     budget: dict | None = None,
+    avoid_titles: list[str] | None = None,
+    allow_to_buy: bool = False,
 ) -> tuple[dict, list[VerifyReport]]:
     """Generate + verify a recipe from the confirmed inventory.
 
@@ -228,6 +262,7 @@ def generate_recipe(
     prompt = build_cook_prompt(
         items, staples, heat=heat, use_soon=use_soon,
         macro_targets=macro_targets, budget=budget,
+        avoid_titles=avoid_titles, allow_to_buy=allow_to_buy,
     )
     reports: list[VerifyReport] = []
     recipe: dict = {}
@@ -238,7 +273,8 @@ def generate_recipe(
             temperature=0.3,
         )
         report = _verify(clients, recipe, inventory_names, staples,
-                         macro_targets, budget, attempt)
+                         macro_targets, budget, attempt,
+                         allow_to_buy=allow_to_buy)
         reports.append(report)
         if report.passed:
             break
@@ -250,7 +286,8 @@ def generate_recipe(
             scaled = scale_to_targets(recipe, report.macros or {},
                                       macro_targets)
             scaled_report = _verify(clients, scaled, inventory_names, staples,
-                                    macro_targets, budget, attempt)
+                                    macro_targets, budget, attempt,
+                                    allow_to_buy=allow_to_buy)
             if scaled_report.passed:
                 return scaled, [*reports, scaled_report]
         feedback = "\n".join(f"- {e}" for e in report.errors)
@@ -267,14 +304,17 @@ def generate_recipe(
                     "(use these to rebalance):\n"
                     + "\n".join(
                         f"    {r['name']} {r['quantity_g']:g}g: "
-                        f"{r['energy_kcal']:.0f} kcal, P {r['protein_g']:.1f}g, "
-                        f"C {r['carbs_g']:.1f}g, F {r['fat_g']:.1f}g"
+                        f"{r.get('energy_kcal') or 0:.0f} kcal, "
+                        f"P {r.get('protein_g') or 0:.1f}g, "
+                        f"C {r.get('carbs_g') or 0:.1f}g, "
+                        f"F {r.get('fat_g') or 0:.1f}g"
                         for r in rows
                     )
                 )
         prompt = build_cook_prompt(
             items, staples, heat=heat, use_soon=use_soon,
             macro_targets=macro_targets, budget=budget, feedback=feedback,
+            avoid_titles=avoid_titles, allow_to_buy=allow_to_buy,
         )
     return recipe, reports
 
@@ -394,8 +434,13 @@ def format_report_markdown(report) -> str:
             f"fat {ms.get('fat_g', 0):.1f} g (computed from USDA per 100 g)"
         )
     if report.cost_total is not None:
-        lines.append(f"- estimated total cost: ${report.cost_total:.2f} "
-                     "(Kroger prices, store location)")
+        lines.append(f"- estimated recipe cost: ${report.cost_total:.2f} "
+                     "(share of each Kroger package used, store location)")
+    to_buy = getattr(report, "to_buy", None) or []
+    if to_buy:
+        buy = getattr(report, "cost_to_buy", None)
+        cost_txt = f" — about ${buy:.2f} at the store" if buy is not None else ""
+        lines.append(f"- to buy: {', '.join(to_buy)}{cost_txt}")
     if report.sources:
         lines.append("- sources: " + "; ".join(report.sources))
     if report.errors:
@@ -406,7 +451,8 @@ def format_report_markdown(report) -> str:
 
 
 def _verify(clients, recipe, inventory_names, staples,
-            macro_targets, budget, attempt) -> VerifyReport:
+            macro_targets, budget, attempt, *,
+            allow_to_buy: bool = False) -> VerifyReport:
     return verify_recipe(
         recipe,
         inventory=inventory_names,
@@ -417,4 +463,5 @@ def _verify(clients, recipe, inventory_names, staples,
         macro_targets=macro_targets,
         budget=budget,
         attempts=attempt,
+        allow_to_buy=allow_to_buy,
     )

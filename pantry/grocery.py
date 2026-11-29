@@ -8,7 +8,10 @@ Pipeline (pure logic, fully tested):
                       removed (grams, using pantry.units); staples are
                       never listed.
 4. group            — lines grouped by store section (produce, dairy,
-                      meat, frozen, bakery, pantry, other).
+                      meat, frozen, bakery, pantry, other). A keyword table
+                      places common items; whatever it can't place is sent
+                      to the LLM in ONE call (validated: only known
+                      sections, every item kept; falls back to "other").
 5. drop-check       — every aggregated need is either kept on the list or
                       explicitly covered by inventory; nothing vanishes.
 
@@ -45,6 +48,43 @@ PANTRY = {
     "baking", "cornstarch", "chickpea", "lentil", "noodle", "couscous",
     "quinoa", "cereal", "crackers", "chips", "jam", "soy", "coconut milk",
 }
+
+
+SECTIONS = ("produce", "dairy", "meat", "frozen", "bakery", "pantry", "other")
+
+SECTIONS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "sections": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+        }
+    },
+    "required": ["sections"],
+}
+
+
+def llm_sections(names: list[str], qwen) -> dict[str, str]:
+    """Ask the LLM for the store section of items the keyword table could
+    not place. Returns only valid {name: section} pairs; any failure -> {}."""
+    if not names or qwen is None:
+        return {}
+    prompt = (
+        "Assign each grocery item to ONE supermarket section from this list: "
+        + ", ".join(SECTIONS) + ". Return JSON {\"sections\": {item: section}} "
+        "with every item exactly as written.\nItems: " + "; ".join(names)
+    )
+    try:
+        data = qwen.chat_json([{"role": "user", "content": prompt}],
+                              schema=SECTIONS_SCHEMA, temperature=0.0)
+    except Exception:
+        return {}
+    out = {}
+    for name, section in (data.get("sections") or {}).items():
+        section = str(section).strip().lower()
+        if name in names and section in SECTIONS:
+            out[name] = section
+    return out
 
 
 def section_for(name: str) -> str:
@@ -88,7 +128,8 @@ def aggregate_needs(recipes: list[dict]) -> dict:
 
 
 def subtract_inventory(needs: dict, inventory_items: list[dict],
-                       staples: list[str]) -> tuple[dict, set]:
+                       staples: list[str], *, embeddings=None
+                       ) -> tuple[dict, set]:
     """Remove what the inventory covers (grams); staples are never needed.
 
     Returns (kept_needs, covered_keys). Only positive, finite, convertible
@@ -104,7 +145,8 @@ def subtract_inventory(needs: dict, inventory_items: list[dict],
         if grams is not None and math.isfinite(grams) and grams > 0:
             inventory_grams[key] += grams
     keys = list(needs)
-    results = match_all(keys, list(inventory_grams), staples)
+    results = match_all(keys, list(inventory_grams), staples,
+                        embeddings=embeddings)
     kept: dict = {}
     covered: set = set()
     for key, result in zip(keys, results):
@@ -134,6 +176,7 @@ def build_shopping_list(
     staples: list[str],
     *,
     embeddings=None,
+    qwen=None,
 ) -> dict:
     """Full pipeline: merged needs -> subtracted -> grouped list + drop-check.
 
@@ -141,7 +184,8 @@ def build_shopping_list(
     ``kept`` or ``covered`` — nothing may silently vanish.
     """
     needs = aggregate_needs(recipes)
-    kept, covered = subtract_inventory(needs, inventory_items, staples)
+    kept, covered = subtract_inventory(needs, inventory_items, staples,
+                                       embeddings=embeddings)
 
     # drop-check
     for key in needs:
@@ -149,10 +193,12 @@ def build_shopping_list(
             f"ingredient '{key}' was dropped from the shopping list"
         )
 
+    placed = {key: section_for(key) for key in kept}
+    unplaced = [k for k, sec in placed.items() if sec == "other"]
+    placed.update(llm_sections(unplaced, qwen))
     sections: dict[str, list] = {}
     for key, need in kept.items():
-        section = section_for(key)
-        sections.setdefault(section, []).append(need)
+        sections.setdefault(placed[key], []).append(need)
 
     lines = []
     for section in ("produce", "dairy", "meat", "frozen", "bakery",

@@ -119,6 +119,15 @@ def normalize_name(name) -> str:
     inventory "eggs" and vice versa.
     """
     text = re.sub(r"\s+", " ", str(name or "")).strip().lower()
+    # "-oes" (tomatoes, potatoes) and "-ies" (berries, cherries) plurals
+    if len(text) > 4 and text.endswith("oes") and not text.endswith("shoes"):
+        return text[:-2]
+    # "-ies" -> "-y" (berries -> berry); singular "-ie" words get the same
+    # spelling so cookie/cookies and veggie/veggies still compare equal.
+    if len(text) > 4 and text.endswith("ies"):
+        return text[:-3] + "y"
+    if len(text) > 3 and text.endswith("ie"):
+        return text[:-2] + "y"
     if (text.endswith("s") and not text.endswith(("ss", "us"))
             and len(text) > 3 and " " not in text[-3:]):
         text = text[:-1]
@@ -162,18 +171,39 @@ def _alias_reverse_map() -> dict[str, str]:
 _ALIAS_REVERSE = _alias_reverse_map()
 
 
-def _exact_or_alias(norm: str, norm_available: dict, norm_staples: dict) -> tuple | None:
+def _canonical_map(names) -> dict:
+    """{canonical-or-normalized name: original name} for alias lookups, so
+    an inventory entry stored under ANY synonym is found by any other."""
+    out: dict = {}
+    for n in names:
+        norm = normalize_name(n)
+        out.setdefault(_canon_norm(norm), n)
+    return out
+
+
+def _canon_norm(norm: str) -> str:
+    canonical = _ALIAS_REVERSE.get(norm)
+    return normalize_name(canonical) if canonical else norm
+
+
+def _exact_or_alias(norm: str, norm_available: dict, norm_staples: dict,
+                    canon_available: dict | None = None,
+                    canon_staples: dict | None = None) -> tuple | None:
     if norm in norm_available:
         return norm_available[norm], "exact"
     if norm in norm_staples:
         return norm_staples[norm], "exact"
-    canonical = _ALIAS_REVERSE.get(norm)
-    if canonical:
-        canonical_norm = normalize_name(canonical)
-        if canonical_norm in norm_available:
-            return norm_available[canonical_norm], "alias"
-        if canonical_norm in norm_staples:
-            return norm_staples[canonical_norm], "alias"
+    if norm not in _ALIAS_REVERSE:
+        return None
+    # Both sides are reduced to their canonical name, so "green onions" in a
+    # recipe finds "scallions" in the inventory and vice versa.
+    canonical_norm = _canon_norm(norm)
+    for canon_map, norm_map in ((canon_available, norm_available),
+                                (canon_staples, norm_staples)):
+        if canon_map is None:
+            canon_map = _canonical_map(norm_map.values())
+        if canonical_norm in canon_map:
+            return canon_map[canonical_norm], "alias"
     return None
 
 
@@ -198,7 +228,8 @@ def match_ingredient(
     norm = normalize_name(name)
     norm_available = {normalize_name(a): a for a in available}
     norm_staples = {normalize_name(s): s for s in staples}
-    hit = _exact_or_alias(norm, norm_available, norm_staples)
+    hit = _exact_or_alias(norm, norm_available, norm_staples,
+                          _canonical_map(available), _canonical_map(staples))
     if hit:
         return MatchResult(True, hit[0], hit[1])
     if embeddings and available:
@@ -232,8 +263,11 @@ def match_all(
     results: list[MatchResult | None] = []
     unmatched_idx: list[int] = []
     unmatched_names: list[str] = []
+    canon_available = _canonical_map(available)
+    canon_staples = _canonical_map(staples)
     for q in queries:
-        hit = _exact_or_alias(normalize_name(q), norm_available, norm_staples)
+        hit = _exact_or_alias(normalize_name(q), norm_available, norm_staples,
+                              canon_available, canon_staples)
         if hit:
             results.append(MatchResult(True, hit[0], hit[1]))
         else:

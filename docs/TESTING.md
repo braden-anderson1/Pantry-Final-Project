@@ -80,6 +80,20 @@ checks as passing no longer describes the current behavior.
 Saved-plan verification is a dated snapshot, not a fresh check against current
 stock or prices. Legacy plans remain readable but have no verification snapshot.
 
+## Proposal-alignment sweep (2026-11-29)
+
+A code review plus an independent scan against the project proposal found 19
+more bugs (see docs/BUG_LOG.md). Each fix has a regression test in
+`tests/test_proposal_alignment.py` (43 tests; 38 of them fail on the code
+before the fix, the other 5 pin behaviour that must not change).
+
+- Full suite: **269 passed** — on Windows too, with no `PYTHONUTF8` needed.
+- Browser check: Inventory → Add empty row → typed "rice / 500 / g" → Confirm
+  → inventory shows 500 g.
+- Not run live: LLM, USDA, and Kroger calls (no keys in the review clone).
+  Pro-rated prices depend on Kroger returning a package size; when it
+  doesn't, the full package price is used.
+
 ## Known limitations
 
 Live class-model, USDA, and Kroger behavior was not revalidated during this QA

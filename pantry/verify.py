@@ -24,12 +24,14 @@ verified.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from pantry.clients.base import MissingKeyError
 from pantry.clients.kroger import KrogerError
-from pantry.clients.usda import USDAMissingKeyError
+from pantry.clients.usda import USDAError, USDAMissingKeyError
 from pantry.matching import match_all
+from pantry.units import prorated_cost
 
 MACRO_FIELDS = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
 
@@ -49,6 +51,12 @@ class VerifyReport:
     macros: dict
     cost_total: float | None
     sources: list[str]
+    # Out-of-pocket cost: full package prices for ingredients NOT already in
+    # the inventory (what you'd actually pay at the store). None = unknown.
+    cost_to_buy: float | None = None
+    # Ingredients the recipe needs that are not in the inventory (only
+    # allowed when verify_recipe(allow_to_buy=True), e.g. meal plans).
+    to_buy: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         states = ", ".join(f"{k}={v.status}" for k, v in self.checks.items())
@@ -71,6 +79,8 @@ def compute_macro_totals(ingredients: list[dict], servings: int, usda_client):
         try:
             qty = float(ing.get("quantity_g") or 0)
         except (TypeError, ValueError):
+            qty = 0.0
+        if not math.isfinite(qty):
             qty = 0.0
         foods = usda_client.search_foods(name, page_size=1)
         if not foods:
@@ -110,7 +120,8 @@ def _check_macro_targets(per_serving: dict, targets: dict) -> list[str]:
         target = float(targets[k])
         actual = per_serving.get(k, 0.0)
         allowed = target * tolerance / 100.0
-        if abs(actual - target) > allowed:
+        if actual is None or not math.isfinite(actual) \
+                or abs(actual - target) > allowed:
             errors.append(
                 f"{k.replace('_', ' ')} is {_fmt(actual)} {unit}, target is "
                 f"{_fmt(target)} {unit} +/- {_fmt(allowed)} {unit} "
@@ -131,8 +142,15 @@ def verify_recipe(
     budget: dict | None = None,
     location_id: str | None = None,
     attempts: int = 1,
+    allow_to_buy: bool = False,
 ) -> VerifyReport:
-    ingredients = recipe.get("ingredients", [])
+    """Run the three checks.
+
+    ``allow_to_buy``: ingredients missing from the inventory are recorded in
+    ``report.to_buy`` instead of failing the inventory check (meal plans and
+    cheaper swaps are purchase proposals). They must still be priced.
+    """
+    ingredients = recipe.get("ingredients", []) or []
     names = [str(i.get("name", "")).strip() for i in ingredients]
     servings = recipe.get("servings", 1)
     sources = ["Inventory (confirmed items + staples)"]
@@ -141,17 +159,34 @@ def verify_recipe(
     # -- inventory check ----------------------------------------------------
     inventory_check = CheckResult("ok")
     staple_matched: set[str] = set()
-    if names:
+    to_buy: list[str] = []
+    if not names or not any(names):
+        inventory_check.detail.append("recipe has no ingredients")
+    for ing, name in zip(ingredients, names):
+        try:
+            qty = float(ing.get("quantity_g") or 0)
+        except (TypeError, ValueError):
+            qty = 0.0
+        if name and not (math.isfinite(qty) and qty > 0):
+            inventory_check.detail.append(
+                f"ingredient '{name}' has no quantity in grams")
+    if any(names):
         results = match_all(
             names, inventory, staples,
             embeddings=embeddings,
         )
         for name, result in zip(names, results):
+            if not name:
+                continue
             if not result.matched:
-                inventory_check.detail.append(
-                    f"ingredient '{name}' is not in your inventory or staples"
-                )
-            elif result.method == "exact" and result.matched_name in staples:
+                if allow_to_buy:
+                    to_buy.append(name)
+                else:
+                    inventory_check.detail.append(
+                        f"ingredient '{name}' is not in your inventory or "
+                        "staples"
+                    )
+            elif result.matched_name in staples:
                 staple_matched.add(name)
     if inventory_check.detail:
         inventory_check.status = "failed"
@@ -186,10 +221,18 @@ def verify_recipe(
         except MissingKeyError:
             macros_check.status = "unavailable"
             macros_check.detail = ["Unavailable: set USDA_API_KEY in .env to verify macros."]
+        except USDAError as exc:
+            macro_data = {}
+            macros_check.status = "unavailable"
+            macros_check.detail = [
+                f"Unavailable: USDA FoodData Central did not respond ({exc}). "
+                "Try again in a minute."
+            ]
 
     # -- price check --------------------------------------------------------
     price_check = CheckResult("ok")
     cost_total: float | None = None
+    cost_to_buy: float | None = None
     if kroger_client is None:
         price_check.status = "unavailable"
         price_check.detail = ["Unavailable: set KROGER_CLIENT_ID and KROGER_CLIENT_SECRET "
@@ -209,11 +252,22 @@ def verify_recipe(
         else:
             for ing in ingredients:
                 name = str(ing.get("name", "")).strip()
-                if name in staple_matched:
+                if not name or name in staple_matched:
                     continue  # always available -> costs nothing
                 try:
                     best = kroger_client.best_price(name, location_id=location_id)
-                    cost_total = (cost_total or 0.0) + float(best["price"] or 0.0)
+                    package = float(best.get("price") or 0.0)
+                    try:
+                        grams = float(ing.get("quantity_g") or 0)
+                    except (TypeError, ValueError):
+                        grams = 0.0
+                    # Recipe cost = share of the package actually used
+                    # (falls back to the full package when its size is
+                    # unknown, so the estimate never understates).
+                    cost_total = (cost_total or 0.0) + prorated_cost(
+                        package, grams, best.get("size"), best.get("size_unit"))
+                    if name in to_buy:
+                        cost_to_buy = (cost_to_buy or 0.0) + package
                 except MissingKeyError:
                     price_check.status = "unavailable"
                     price_check.detail = [
@@ -221,6 +275,7 @@ def verify_recipe(
                         "in .env to verify prices."
                     ]
                     cost_total = None
+                    cost_to_buy = None
                     break
                 except KrogerError:
                     price_check.detail.append(
@@ -260,4 +315,6 @@ def verify_recipe(
         macros=macro_data,
         cost_total=cost_total,
         sources=sources,
+        cost_to_buy=cost_to_buy,
+        to_buy=to_buy,
     )
