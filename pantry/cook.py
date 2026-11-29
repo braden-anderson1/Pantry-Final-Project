@@ -2,9 +2,10 @@
 
 The regenerate-on-failure loop lives here: every generated recipe is verified
 (inventory / macros / price); on failure the SPECIFIC errors are sent back to
-the model and it tries again, up to ``attempts`` (default 3). The last
-attempt is always returned — if it did not pass, the caller must label it
-UNVERIFIED and show the unresolved errors. Nothing in this module ever marks
+the model and it tries again, up to ``attempts`` (default 3). Unavailable
+verification prerequisites stop retries: the model cannot fix configuration.
+The last attempt is always returned — if it did not pass, the caller must label
+it UNVERIFIED and show the unresolved errors. Nothing in this module ever marks
 an unverified recipe as verified.
 """
 from __future__ import annotations
@@ -241,6 +242,8 @@ def generate_recipe(
         reports.append(report)
         if report.passed:
             break
+        if any(check.status == "unavailable" for check in report.checks.values()):
+            break  # Regenerating ingredients cannot restore verification services.
         # Portion-size correction is exact math: rescale grams to the energy
         # target and re-verify before asking the model to try again.
         if macro_targets:
@@ -309,6 +312,8 @@ def revise_recipe(
                          macro_targets, budget, attempt)
         reports.append(report)
         if report.passed:
+            return revised, reports
+        if any(check.status == "unavailable" for check in report.checks.values()):
             return revised, reports
         feedback = "\n".join(f"- {e}" for e in report.errors)
         prompt += f"\n\nYour previous revision failed: {feedback}. Fix it."

@@ -64,6 +64,24 @@ thinking off), qwen vision (1x1 red PNG → "red"), embeddings (2 vectors,
 dim 2048), USDA search "milk", USDA nutrients fdc 169999, Kroger location
 (ZIP 80202 → King Soopers Union Station), products, best price ($2.59 milk).
 
-## Known issues
+## Runtime QA follow-up (2026-11-29)
 
-None at this milestone.
+The milestone results above are historical. Subsequent runtime QA found eight
+issues; the report-only PR is #1. Fix validation and the remaining live-service
+limitations are documented in `docs/QA_FIX_VALIDATION.md`.
+
+**Verification policy change:** unavailable USDA/Kroger checks now produce
+UNVERIFIED, not a passing verdict. VERIFIED requires inventory, macros, and
+price checks to all be `ok`. Missing prerequisites are shown as actionable
+errors; generation/revision does not repeatedly ask the LLM to fix missing
+service configuration. The older failure-case row describing unavailable
+checks as passing no longer describes the current behavior.
+
+Saved-plan verification is a dated snapshot, not a fresh check against current
+stock or prices. Legacy plans remain readable but have no verification snapshot.
+
+## Known limitations
+
+Live class-model, USDA, and Kroger behavior was not revalidated during this QA
+follow-up because the isolated clone lacked the endpoint handout and API keys.
+The earlier live-test claims above were not repeated by this review.

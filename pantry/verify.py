@@ -14,6 +14,9 @@ as verified. Three checks:
   total must respect it. Staples are always available and cost $0 (not
   looked up). A missing Kroger key marks the check "unavailable".
 
+VERIFIED requires all three checks to be "ok". An unavailable check is not
+a failed constraint, but it is incomplete verification and must be UNVERIFIED.
+
 The report carries statuses, specific errors (fed back to the LLM for
 regeneration), totals, and sources. Callers own the regenerate loop
 (see Cook Now, Milestone 5) and must never show an unverified recipe as
@@ -159,7 +162,7 @@ def verify_recipe(
     macro_data: dict = {}
     if usda_client is None:
         macros_check.status = "unavailable"
-        macros_check.detail = ["Unavailable: USDA API key is not set."]
+        macros_check.detail = ["Unavailable: set USDA_API_KEY in .env to verify macros."]
     else:
         try:
             macro_data = compute_macro_totals(ingredients, servings, usda_client)
@@ -178,27 +181,27 @@ def verify_recipe(
         except USDAMissingKeyError:
             macros_check.status = "unavailable"
             macros_check.detail = [
-                "Unavailable: USDA_API_KEY is not set; macros cannot be "
-                "verified (never invented numbers)."
+                "Unavailable: set USDA_API_KEY in .env to verify macros."
             ]
         except MissingKeyError:
             macros_check.status = "unavailable"
-            macros_check.detail = ["Unavailable: USDA API key is not set."]
+            macros_check.detail = ["Unavailable: set USDA_API_KEY in .env to verify macros."]
 
     # -- price check --------------------------------------------------------
     price_check = CheckResult("ok")
     cost_total: float | None = None
     if kroger_client is None:
         price_check.status = "unavailable"
-        price_check.detail = ["Unavailable: Kroger credentials are not set."]
+        price_check.detail = ["Unavailable: set KROGER_CLIENT_ID and KROGER_CLIENT_SECRET "
+                              "in .env to verify prices."]
     else:
         try:
             location_id = location_id or kroger_client.nearest_location()["id"]
         except MissingKeyError:
             price_check.status = "unavailable"
             price_check.detail = [
-                "Unavailable: Kroger credentials are not set; prices cannot "
-                "be verified."
+                "Unavailable: set KROGER_CLIENT_ID and KROGER_CLIENT_SECRET "
+                "in .env to verify prices."
             ]
         except KrogerError as exc:  # no ZIP configured / no store nearby
             price_check.status = "unavailable"
@@ -211,16 +214,25 @@ def verify_recipe(
                 try:
                     best = kroger_client.best_price(name, location_id=location_id)
                     cost_total = (cost_total or 0.0) + float(best["price"] or 0.0)
+                except MissingKeyError:
+                    price_check.status = "unavailable"
+                    price_check.detail = [
+                        "Unavailable: set KROGER_CLIENT_ID and KROGER_CLIENT_SECRET "
+                        "in .env to verify prices."
+                    ]
+                    cost_total = None
+                    break
                 except KrogerError:
                     price_check.detail.append(
                         f"no Kroger price found for '{name}'"
                     )
-            if price_check.detail:
+            if price_check.detail and price_check.status != "unavailable":
                 price_check.status = "failed"
                 errors.extend(price_check.detail)
-            else:
+            elif price_check.status == "ok":
                 sources.append("Prices: Kroger Products API (store location)")
-            if budget and budget.get("max_cost") is not None:
+            if (price_check.status != "unavailable" and budget
+                    and budget.get("max_cost") is not None):
                 limit = float(budget["max_cost"])
                 if (cost_total or 0.0) > limit:
                     over = (f"recipe costs ${cost_total:.2f}, budget is "
@@ -229,9 +241,11 @@ def verify_recipe(
                     price_check.detail.append(over)
                     errors.append(over)
 
-    passed = all(
-        c.status != "failed" for c in (inventory_check, macros_check, price_check)
-    )
+    checks = (inventory_check, macros_check, price_check)
+    for check in checks:
+        if check.status == "unavailable":
+            errors.extend(check.detail)
+    passed = all(c.status == "ok" for c in checks)
     if errors and passed:  # unreachable, but keep the invariant honest
         passed = False
     return VerifyReport(

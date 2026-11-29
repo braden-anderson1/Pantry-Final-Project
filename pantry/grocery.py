@@ -18,6 +18,8 @@ side when its units are countable items.
 """
 from __future__ import annotations
 
+import math
+
 from pantry.matching import canonical_of, match_all, normalize_name
 from pantry.units import to_grams
 
@@ -89,31 +91,40 @@ def subtract_inventory(needs: dict, inventory_items: list[dict],
                        staples: list[str]) -> tuple[dict, set]:
     """Remove what the inventory covers (grams); staples are never needed.
 
-    Returns (kept_needs, covered_keys). Items whose unit can't be converted
-    keep their FULL need (no guessing) but are noted as covered_by=None.
+    Returns (kept_needs, covered_keys). Only positive, finite, convertible
+    stock counts toward coverage; duplicate and alias rows are summed.
+    Unusable stock keeps the FULL need with covered_by=None.
     """
-    inventory_names = [i["name"] for i in inventory_items]
+    inventory_grams: dict[str, float] = {}
+    for item in inventory_items:
+        name = item["name"]
+        key = canonical_of(name) or normalize_name(name)
+        inventory_grams.setdefault(key, 0.0)
+        grams = to_grams(name, item.get("quantity"), item.get("unit"))
+        if grams is not None and math.isfinite(grams) and grams > 0:
+            inventory_grams[key] += grams
     keys = list(needs)
-    results = match_all(keys, inventory_names, staples)
+    results = match_all(keys, list(inventory_grams), staples)
     kept: dict = {}
     covered: set = set()
     for key, result in zip(keys, results):
         need = needs[key]
-        if not result.matched:
+        if not result.matched or result.matched_name is None:
             kept[key] = {"grams": need["grams"], "names": need["names"]}
             continue
         if result.matched_name in staples:
             covered.add(key)  # covered by an always-available staple
             continue
+        grams = inventory_grams[result.matched_name]
+        if grams <= 0:
+            kept[key] = {"grams": need["grams"], "names": need["names"],
+                         "covered_by": None}
+            continue
         covered.add(key)
-        inv = next(i for i in inventory_items
-                   if i["name"] == result.matched_name)
-        grams = to_grams(inv["name"], inv.get("quantity"), inv.get("unit"))
-        if grams and grams > 0:
-            remaining = need["grams"] - grams
-            if remaining > 1.0:  # >1 g still needed -> keep partial line
-                kept[key] = {"grams": remaining, "names": need["names"],
-                             "covered_by": grams}
+        remaining = need["grams"] - grams
+        if remaining > 1.0:  # >1 g still needed -> keep partial line
+            kept[key] = {"grams": remaining, "names": need["names"],
+                         "covered_by": grams}
     return kept, covered
 
 
