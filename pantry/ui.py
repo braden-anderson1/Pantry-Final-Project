@@ -144,7 +144,6 @@ def _inventory_tab(app, app_state) -> None:
         staples_status = gr.Markdown("")
 
         # -- wiring ---------------------------------------------------------
-        df_state = gr.State(value=empty_editor())
         sel_state = gr.State(value=[])
         inv_sel_state = gr.State(value=[])
 
@@ -186,7 +185,7 @@ def _inventory_tab(app, app_state) -> None:
         def on_editor_select(evt: gr.SelectData, selected):
             return sorted(set(selected or []) | set(selected_indices(evt)))
 
-        def do_confirm(editor_df, current_df):
+        def do_confirm(editor_df):
             rows = df_to_rows(editor_df)
             saved, skipped = confirm_rows(rows, app_state.db, source="scan")
             msg = f"✅ Saved {saved} item(s) to inventory."
@@ -218,15 +217,15 @@ def _inventory_tab(app, app_state) -> None:
         def refresh_staples_box():
             return ", ".join(app_state.db.get_staples())
 
-        scan_btn.click(do_scan, [upload, df_state], [df_state, scan_status])
+        scan_btn.click(do_scan, [upload, editor], [editor, scan_status])
         editor.select(on_editor_select, [sel_state], [sel_state])
-        add_row_btn.click(do_add_row, [df_state], [df_state])
-        remove_btn.click(do_remove_selected, [df_state, sel_state],
-                         [df_state, sel_state])
+        add_row_btn.click(do_add_row, [editor], [editor])
+        remove_btn.click(do_remove_selected, [editor, sel_state],
+                         [editor, sel_state])
         clear_btn.click(lambda: (empty_editor(), []), None,
-                        [df_state, sel_state])
-        confirm_btn.click(do_confirm, [editor, df_state],
-                          [df_state, scan_status, inv_table])
+                        [editor, sel_state])
+        confirm_btn.click(do_confirm, [editor],
+                          [editor, scan_status, inv_table])
         inv_table.select(on_editor_select, [inv_sel_state], [inv_sel_state])
         remove_inv_btn.click(do_remove_inventory, [inv_sel_state],  # noqa: F821
                              [inv_table, inv_status])
@@ -350,7 +349,9 @@ def _cook_tab(app, app_state) -> None:
             try:
                 recipe, reports = revise_recipe(
                     app_state.clients, app_state.db, app_state.last_recipe,
-                    instruction)
+                    instruction,
+                    macro_targets=app_state.db.get_targets() or None,
+                    budget=app_state.db.get_budget())
                 report = reports[-1]
                 app_state.last_recipe = recipe
                 msg = ("✅ Revised and verified." if report.passed else
@@ -494,6 +495,15 @@ def _targets_tab(app, app_state) -> None:
         budget = app_state.db.get_budget()
         return budget["max_cost"] if budget else 0.0
 
+    def refresh_target_controls():
+        stored = load_target_fields()
+        modes = {"none": "disabled", "per_meal": "per meal", "daily": "daily"}
+        return (modes.get(stored.mode, "disabled"),
+                *(stored.values.get(k, 0) for k in
+                  ("energy_kcal", "protein_g", "carbs_g", "fat_g")),
+                stored.tolerance_pct)
+
+    initial_targets = refresh_target_controls()
     with gr.Tab("Targets & Budget"):
         with gr.Group():
             gr.Markdown("## Store location (Kroger prices)")
@@ -516,13 +526,13 @@ def _targets_tab(app, app_state) -> None:
                 "these targets. Macros always come from USDA data."
             )
             mode = gr.Radio(["disabled", "per meal", "daily"],
-                            value="disabled", label="Target mode")
+                            value=initial_targets[0], label="Target mode")
             with gr.Row():
-                kcal_in = gr.Number(value=0, minimum=0, label="Calories")
-                protein_in = gr.Number(value=0, minimum=0, label="Protein (g)")
-                carbs_in = gr.Number(value=0, minimum=0, label="Carbs (g)")
-                fat_in = gr.Number(value=0, minimum=0, label="Fat (g)")
-            tolerance_in = gr.Slider(minimum=1, maximum=30, value=10, step=1,
+                kcal_in = gr.Number(value=initial_targets[1], minimum=0, label="Calories")
+                protein_in = gr.Number(value=initial_targets[2], minimum=0, label="Protein (g)")
+                carbs_in = gr.Number(value=initial_targets[3], minimum=0, label="Carbs (g)")
+                fat_in = gr.Number(value=initial_targets[4], minimum=0, label="Fat (g)")
+            tolerance_in = gr.Slider(minimum=1, maximum=30, value=initial_targets[5], step=1,
                                      label="Tolerance (%)")
             save_targets_btn = gr.Button("Save macro targets")
             targets_status = gr.Markdown("")
@@ -581,11 +591,13 @@ def _targets_tab(app, app_state) -> None:
                                [mode, kcal_in, protein_in, carbs_in, fat_in,
                                 tolerance_in], [targets_status])
         save_budget_btn.click(do_save_budget, [budget_in], [budget_status])
+        app.load(refresh_target_controls, None,
+                 [mode, kcal_in, protein_in, carbs_in, fat_in, tolerance_in])
 
 
 # -- Meal Plan & Groceries tab ------------------------------------------------
 
-def _plan_tab(app, app_state) -> None:
+def _plan_tab(app, app_state):
     from pantry.cook import generate_recipe
     from pantry.grocery import build_shopping_list
 
@@ -625,8 +637,10 @@ def _plan_tab(app, app_state) -> None:
                     budget=app_state.db.get_budget(),
                 )
                 entries.append({"recipe": recipe, "report": reports[-1]})
+            from dataclasses import asdict
             app_state.db.save_plan(
-                [e["recipe"] for e in entries], name=f"Plan ({len(entries)} days)")
+                [e["recipe"] for e in entries], name=f"Plan ({len(entries)} days)",
+                reports=[asdict(e["report"]) for e in entries])
             lines = ["**Your meal plan**", ""]
             for i, e in enumerate(entries, 1):
                 r = e["recipe"]
@@ -662,15 +676,16 @@ def _plan_tab(app, app_state) -> None:
             )
             return header + "\n" + "\n".join(result["list"])
 
-        plan_btn.click(do_plan, [days, plan_heat, plan_soon],
+        plan_event = plan_btn.click(do_plan, [days, plan_heat, plan_soon],
                        [plan_status, plan_md, plan_state])
         list_btn.click(do_list, None, [list_md])
+        return plan_event
 
 
 # -- Saved tab ----------------------------------------------------------------
 
-def _saved_tab(app, app_state) -> None:
-    with gr.Tab("Saved"):
+def _saved_tab(app, app_state):
+    with gr.Tab("Saved") as saved_tab:
         gr.Markdown(
             "Your saved meal plans live here (SQLite, restarts included). "
             "Pick a plan to view its recipes with their verification data."
@@ -686,13 +701,24 @@ def _saved_tab(app, app_state) -> None:
             if not plan:
                 return "_Plan not found._"
             parts = [f"### {plan['name']}  ({plan['created_at']})", ""]
-            for i, recipe in enumerate(plan["recipes"], 1):
-                parts.append(f"**{i}. {recipe.get('title')}** "
-                             f"({recipe.get('servings')} serving(s))")
-                for ing in recipe.get("ingredients", []):
-                    qty = ing.get("quantity_g")
-                    qty_txt = f"{qty:g} g" if qty is not None else ""
-                    parts.append(f"   - {ing['name']} — {qty_txt}")
+            from pantry.verify import CheckResult, VerifyReport
+            reports = plan.get("reports", [])
+            for i, recipe in enumerate(plan["recipes"]):
+                report = None
+                if i < len(reports) and reports[i]:
+                    snapshot = dict(reports[i])
+                    snapshot["checks"] = {
+                        name: CheckResult(**check)
+                        for name, check in snapshot["checks"].items()
+                    }
+                    report = VerifyReport(**snapshot)
+                parts.append(format_recipe_markdown(recipe, report))
+                if report:
+                    parts.append(
+                        f"_Verification snapshot saved {plan['created_at']}; "
+                        "not a fresh check of current stock, nutrition, or prices._")
+                else:
+                    parts.append("_No verification snapshot saved for this legacy recipe._")
                 parts.append("")
             return "\n".join(parts)
 
@@ -700,15 +726,17 @@ def _saved_tab(app, app_state) -> None:
             plan = _find_plan(app_state.db, name)
             if plan:
                 app_state.db.delete_plan(plan["id"])
-            return (_plan_choices(app_state.db),
+            return (gr.update(choices=_plan_choices(app_state.db), value=None),
                     f"Deleted '{name}'." if plan else f"Plan '{name}' not found.")
 
         def do_refresh():
-            return _plan_choices(app_state.db)
+            return gr.update(choices=_plan_choices(app_state.db), value=None)
 
         view_btn.click(do_view, [plans_drop], [saved_md])
         delete_btn.click(do_delete, [plans_drop], [plans_drop, saved_status])
         app.load(do_refresh, None, [plans_drop])
+        saved_tab.select(do_refresh, None, [plans_drop])
+        return do_refresh, plans_drop
 
 
 def _plan_choices(db) -> list:
@@ -819,9 +847,10 @@ def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
             _inventory_tab(app, app_state)
             _cook_tab(app, app_state)
             _reverse_tab(app, app_state)
-            _plan_tab(app, app_state)
+            plan_event = _plan_tab(app, app_state)
             _targets_tab(app, app_state)
-            _saved_tab(app, app_state)
+            refresh_plans, plans_drop = _saved_tab(app, app_state)
             _settings_tab(app, app_state)
+        plan_event.then(refresh_plans, None, [plans_drop])
     app._pantry_state = app_state  # pragma: no cover (convenience handle)
     return app

@@ -130,3 +130,19 @@ class TestPlans:
         db.save_plan([{"title": "A"}])
         assert PantryDB(tmp_path / "pantry.db").list_plans()[0]["recipes"][0][
             "title"] == "A"
+
+    def test_legacy_plan_schema_migrates_without_losing_recipes(self, tmp_path):
+        import json
+        import sqlite3
+        path = tmp_path / 'legacy.db'
+        with sqlite3.connect(path) as con:
+            con.execute('CREATE TABLE plans (id INTEGER PRIMARY KEY, name TEXT NOT NULL, '
+                        'recipes_json TEXT NOT NULL, created_at TEXT NOT NULL)')
+            con.execute('INSERT INTO plans VALUES (?, ?, ?, ?)',
+                        (1, 'Legacy plan', json.dumps([{'title': 'Original recipe'}]), '2026-11-01'))
+        migrated = PantryDB(path)
+        saved = migrated.get_plan(1)
+        assert saved is not None
+        assert saved['recipes'] == [{'title': 'Original recipe'}]
+        assert saved['reports'] == []
+        assert PantryDB(path).get_plan(1) == saved  # migration is idempotent

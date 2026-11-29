@@ -176,7 +176,8 @@ class TestMacroCheck:
             usda_client=usda, kroger_client=kroger)
         assert report.checks["macros"].status == "unavailable"
         assert report.checks["macros"].detail[0].lower().startswith("unavailable")
-        assert report.passed  # nothing to verify against -> not a failure
+        assert not report.passed  # intentional: all checks must be ok
+        assert report.errors == report.checks["macros"].detail
 
 
 class TestPriceCheck:
@@ -215,7 +216,8 @@ class TestPriceCheck:
             RECIPE, inventory=INVENTORY, staples=STAPLES,
             usda_client=usda, kroger_client=kroger)
         assert report.checks["price"].status == "unavailable"
-        assert report.passed
+        assert not report.passed  # incomplete verification must not pass
+        assert report.errors == report.checks["price"].detail
 
     def test_no_store_zip_marks_unavailable_not_failed(self):
         usda, kroger = make_clients(kroger=NoZipKroger())
@@ -224,7 +226,8 @@ class TestPriceCheck:
             usda_client=usda, kroger_client=kroger)
         assert report.checks["price"].status == "unavailable"
         assert "zip" in report.checks["price"].detail[0].lower()
-        assert report.passed
+        assert not report.passed  # a store is required to verify prices
+        assert report.errors == report.checks["price"].detail
 
 
 class TestReportShape:

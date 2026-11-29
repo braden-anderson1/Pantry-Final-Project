@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS plans (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL DEFAULT 'Meal plan',
     recipes_json TEXT NOT NULL,
+    reports_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 """
@@ -60,6 +61,11 @@ class PantryDB:
         self._con.row_factory = sqlite3.Row
         with self._lock:
             self._con.executescript(SCHEMA)
+            # Additive migration: existing plans keep recipes and get no snapshot.
+            columns = {r[1] for r in self._con.execute("PRAGMA table_info(plans)")}
+            if "reports_json" not in columns:
+                self._con.execute(
+                    "ALTER TABLE plans ADD COLUMN reports_json TEXT NOT NULL DEFAULT '[]'")
             self._seed_staples_if_empty()
             self._con.commit()
 
@@ -223,11 +229,12 @@ class PantryDB:
 
     # -- saved meal plans ----------------------------------------------------
 
-    def save_plan(self, recipes: list[dict], name: str = "Meal plan") -> int:
+    def save_plan(self, recipes: list[dict], name: str = "Meal plan",
+                  *, reports: list[dict] | None = None) -> int:
         with self._lock:
             cur = self._con.execute(
-                "INSERT INTO plans (name, recipes_json) VALUES (?, ?)",
-                (name, json.dumps(recipes)),
+                "INSERT INTO plans (name, recipes_json, reports_json) VALUES (?, ?, ?)",
+                (name, json.dumps(recipes), json.dumps(reports or [])),
             )
             self._con.commit()
         return cur.lastrowid
@@ -235,24 +242,26 @@ class PantryDB:
     def list_plans(self) -> list[dict]:
         with self._lock:
             rows = self._con.execute(
-                "SELECT id, name, recipes_json, created_at FROM plans "
+                "SELECT id, name, recipes_json, reports_json, created_at FROM plans "
                 "ORDER BY id DESC"
             ).fetchall()
         return [{"id": r["id"], "name": r["name"],
                  "created_at": r["created_at"],
-                 "recipes": json.loads(r["recipes_json"])} for r in rows]
+                 "recipes": json.loads(r["recipes_json"]),
+                 "reports": json.loads(r["reports_json"])} for r in rows]
 
     def get_plan(self, plan_id: int) -> dict | None:
         with self._lock:
             row = self._con.execute(
-                "SELECT id, name, recipes_json, created_at FROM plans "
+                "SELECT id, name, recipes_json, reports_json, created_at FROM plans "
                 "WHERE id = ?", (plan_id,)
             ).fetchone()
         if row is None:
             return None
         return {"id": row["id"], "name": row["name"],
                 "created_at": row["created_at"],
-                "recipes": json.loads(row["recipes_json"])}
+                "recipes": json.loads(row["recipes_json"]),
+                "reports": json.loads(row["reports_json"])}
 
     def delete_plan(self, plan_id: int):
         with self._lock:
