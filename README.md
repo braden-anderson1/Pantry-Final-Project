@@ -154,12 +154,12 @@ Then open **http://127.0.0.1:7860** in your browser. Full walkthrough:
 
 | Feature | Where | Try it |
 |---------|-------|--------|
-| Inventory scan | Inventory tab | Upload fridge/pantry photos → **Scan photos** → edit → **Confirm & save**. Only confirmed items are used. Edit staples below. |
-| Cook Now | Cook Now tab | **Generate recipe** (heat slider 0–5, use-it-soon toggle). Read the verification report. Swap/remove ingredients, or **Suggest cheaper swaps**. |
-| Reverse Engineer | Reverse Engineer tab | Upload a restaurant dish photo → **Reverse engineer this dish** → see what you have / to-buy. |
+| Inventory scan | Inventory tab | Upload fridge/pantry photos → **Scan photos** → edit (or **+ Add row** to type items) → **Save to my kitchen**. Only saved items are used. Staples are under **Pantry staples**. |
+| Cook Now | Cook Now tab | **Make me a recipe** (spiciness 0–5, **Use what spoils first**). Read the verification report next to it. **Change an ingredient** to swap/remove, **Make it cheaper** for cheaper swaps. |
+| Reverse Engineer | Reverse Engineer tab | Upload a restaurant dish photo → **Make it at home** → see what you have / to-buy. |
 | Macros + targets | Target recipes → Targets & Budget tab | Every recipe shows macros/serving **from USDA**. Set daily or per-meal targets with tolerance; recipes that miss them come back UNVERIFIED, not faked. |
-| Grocery planning | Meal Plan & Groceries tab | Pick 1–7 days → **Generate meal plan** → **Build shopping list** (merged, inventory-subtracted, section-grouped). |
-| Budget | Targets & Budget + Cook Now | Set a per-recipe budget; over-budget recipes are flagged. **Suggest cheaper swaps** — every swap is re-verified for macros and price. |
+| Grocery planning | Meal Plan & Groceries tab | Pick 1–7 days → **Plan my meals** → **Build shopping list** (merged, inventory-subtracted, section-grouped). |
+| Budget | Targets & Budget + Cook Now | Set a per-recipe budget; over-budget recipes are flagged. **Make it cheaper → Find cheaper swaps** — every swap is re-verified for macros and price. |
 | Verification report | any recipe block | ✅ VERIFIED vs ⛔ UNVERIFIED, attempts used, each check's status, sources, and the exact unresolved errors. |
 
 ## Tests

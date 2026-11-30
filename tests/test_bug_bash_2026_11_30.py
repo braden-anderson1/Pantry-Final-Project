@@ -246,3 +246,23 @@ def test_env_example_placeholders_count_as_missing(tmp_path, monkeypatch):
     settings = load_settings(example)
     assert not settings.has_usda_key
     assert not settings.has_kroger_credentials
+
+
+def test_theme_survives_launch_comparison():
+    # launch() compares the custom theme with every built-in theme; a plain
+    # string as the first font crashed the app at startup.
+    import gradio as gr
+    from pantry.ui import THEME
+    for builtin in (gr.themes.Base(), gr.themes.Default(), gr.themes.Soft()):
+        assert THEME.to_dict() != builtin.to_dict()
+
+
+@pytest.mark.parametrize("name,first", [
+    ("Organic Wild Classic Singles (gluten-free bread)", "gluten-free bread"),
+    ("Vanilla Greek Yogurt (2g sugar)", "Vanilla Greek Yogurt"),
+    ("Parmesan Cheese (shredded)", "Parmesan Cheese"),
+    ("Regular Ground Beef (80/20 or 85/15)", "Regular Ground Beef"),
+])
+def test_descriptive_parenthetical_is_searched_first(name, first):
+    from pantry.clients.kroger import fallback_terms
+    assert fallback_terms(name)[0] == first

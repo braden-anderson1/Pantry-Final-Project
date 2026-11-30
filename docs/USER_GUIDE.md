@@ -24,12 +24,12 @@ home screen with seven tabs across the top.
 3. Click **Scan photos**. Pantry's vision model reads the photos and fills
    the table with the items it found — name, quantity, unit, days until it
    goes bad, and storage spot.
-4. **Edit anything it got wrong** — click a cell and type. You can add empty
-   rows, remove rows, or clear the whole editor.
-5. Click **Confirm & save to inventory**. Only confirmed items count from
+4. **Edit anything it got wrong** — click a cell and type. Use **+ Add row** to type
+   items in by hand, **Remove selected rows**, or **Clear list**.
+5. Click **Save to my kitchen**. Only confirmed items count from
    now on. Photos are never saved.
 
-Below the inventory you can edit your **pantry staples** — the things you
+Under **Pantry staples** (click to open) you can edit — the things you
 always have (salt, water, cooking oil…). Staples count as available for every
 recipe.
 
@@ -38,12 +38,12 @@ recipe.
 ![The Cook Now tab](images/tab-cook-now.png)
 
 1. Choose a **spiciness** (0 = no heat, 5 = very spicy).
-2. Tick **Use-it-before-it-goes-bad mode** to make Pantry prioritize the
+2. Tick **Use what spoils first** to make Pantry prioritize the
    items that spoil soonest.
-3. Click **Generate recipe**. Pantry asks the model to write a recipe using
+3. Click **Make me a recipe**. Pantry asks the model to write a recipe using
    *only your inventory plus staples*, with every ingredient in grams.
 
-Below the recipe is the **verification report** — this is the part that makes
+Next to the recipe is the **verification report** — this is the part that makes
 Pantry different:
 
 - ✅ **VERIFIED** means every check passed: every ingredient is really in
@@ -58,16 +58,16 @@ Pantry different:
 
 You can also:
 
-- **Swap** a recipe ingredient for another item from your inventory (the
+- Open **Change an ingredient** to **swap** a recipe ingredient for another item from your inventory (the
   recipe is revised and re-verified), **remove** an ingredient, or ask for
   **substitute suggestions**.
-- Click **Suggest cheaper swaps** to see cheaper versions (each one is
+- Open **Make it cheaper** and click **Find cheaper swaps** to see cheaper versions (each one is
   re-verified for macros and price before being offered).
 
 ## 3. Recreate a restaurant dish (Reverse Engineer tab)
 
 1. Upload a photo of a restaurant dish.
-2. Click **Reverse engineer this dish**. Pantry identifies the dish, writes
+2. Click **Make it at home**. Pantry identifies the dish, writes
    a home-cookable recipe (ingredients in grams), and compares it against
    your inventory: **what you already have** and a **to-buy list** for what's
    missing. Macros and prices are still verified.
@@ -86,7 +86,7 @@ faked to fit.
 ## 5. A week of meals and one shopping list (Meal Plan & Groceries)
 
 1. Choose how many days of meals (1–7).
-2. **Generate meal plan** — one verified recipe per day, saved to your
+2. **Plan my meals** — one verified recipe per day, saved to your
    plans.
 3. **Build shopping list** — Pantry merges duplicate ingredients (including
    aliases like "scallions" and "green onions"), adds up grams, subtracts
@@ -100,7 +100,7 @@ faked to fit.
 - In **Targets & Budget** set a **budget per recipe** and your **store ZIP**
   (prices come from that Kroger).
 - Over-budget recipes are flagged in verification.
-- Use **Suggest cheaper swaps** in Cook Now to find savings, each swap
+- Use **Find cheaper swaps** (under **Make it cheaper**) in Cook Now to find savings, each swap
   re-verified.
 
 ## 7. Saved plans
@@ -117,5 +117,5 @@ plan to view it; delete when done.
   isn't reachable — the app keeps running; just try again.
 - Full technical details: README.md, docs/BUILD_LOG.md, docs/TESTING.md.
 
-*Note on screenshots: captured directly from the running app on 2026-11-24 —
+*Note on screenshots: captured directly from the running app on 2026-11-30 (redesigned UI) —
 no third-party images.*

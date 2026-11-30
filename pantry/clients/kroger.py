@@ -34,9 +34,25 @@ def fallback_terms(name: str) -> list[str]:
     """Search terms to try in order. Kroger's search is strict: "Regular
     Ground Beef" finds nothing while "ground beef" finds five products, and
     LLM names often lead with words like "Regular" or "Fresh". So: the full
-    term, then its last 3 words, then its last 2 (at most 3 searches)."""
+    term, then its last 3 words, then its last 2 (at most 3 searches).
+
+    A descriptive note in parentheses goes FIRST: scanned brand names like
+    "Organic Wild Classic Singles (gluten-free bread)" find nothing, and
+    their shortened form ("Classic Singles") matched hummus. Notes with
+    digits ("2g sugar", "80/20") or a single word ("shredded") are skipped.
+    """
+    import re
+
+    terms: list[str] = []
+    for note in re.findall(r"\(([^)]*)\)", str(name or "")):
+        note_words = re.findall(r"[A-Za-z][A-Za-z'-]*", note)
+        if len(note_words) >= 2 and not re.search(r"\d", note):
+            term = search_term(" ".join(note_words))
+            if term and term not in terms:
+                terms.append(term)
     words = search_term(name).split()
-    terms = [" ".join(words)] if words else []
+    if words and " ".join(words) not in terms:
+        terms.append(" ".join(words))
     for keep in (3, 2):
         if len(words) > keep:
             short = " ".join(words[-keep:])

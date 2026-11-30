@@ -88,7 +88,7 @@ more bugs (see docs/BUG_LOG.md). Each fix has a regression test in
 before the fix, the other 5 pin behaviour that must not change).
 
 - Full suite: **269 passed** at that point — on Windows too, with no `PYTHONUTF8` needed.
-- Browser check: Inventory → Add empty row → typed "rice / 500 / g" → Confirm
+- Browser check: Inventory → Add empty row (now "+ Add row") → typed "rice / 500 / g" → Confirm
   → inventory shows 500 g.
 - Pro-rated prices depend on Kroger returning a package size; when it
   doesn't, the full package price is used.
