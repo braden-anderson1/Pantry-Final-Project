@@ -75,7 +75,7 @@ docs/BUILD_LOG.md.
 
 ## Images
 
-- `hero_cookbook.jpg` (Home hero, "Pantry: The Cookbook" cover) was
+- `hero_cookbook.jpg` (Home, beside "How Pantry Keeps It Honest"; "Pantry: The Cookbook" cover) was
   **AI-generated with ChatGPT** by Jack Collins on 2026-11-30 (resized only).
   Its text is repeated as alt text for screen readers.
 Tab banner photos live in `pantry/assets/` (`pantry/assets/README.md` lists

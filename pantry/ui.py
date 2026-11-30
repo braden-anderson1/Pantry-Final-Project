@@ -110,11 +110,13 @@ body, .gradio-container { background:
   #F4F0E8 !important; }
 
 /* hero banner (your kitchen photo) */
-/* Home hero: the cookbook cover image */
-#pantry-hero-cover { border-radius: 24px; overflow: hidden; line-height: 0;
-  box-shadow: 0 24px 60px rgba(0,0,0,0.22); animation: pantryRise .8s ease; }
-#pantry-hero-cover img { width: 100%; height: auto; max-height: 540px;
-  object-fit: cover; object-position: center 45%; display: block; }
+/* Home: the cookbook cover beside "How Pantry Keeps It Honest" */
+#pantry-cookbook { border-radius: 20px; overflow: hidden; line-height: 0;
+  height: 100%; box-shadow: 0 18px 44px rgba(0,0,0,0.16); }
+#pantry-cookbook img { width: 100%; height: 100%; min-height: 300px;
+  object-fit: cover; object-position: 42% center; display: block; }
+.pk-promise { padding: 12px 18px !important; }
+.pk-promise p { margin: 2px 0 !important; }
 #pantry-hero { position: relative; border-radius: 24px; overflow: hidden;
   min-height: 250px; padding: 44px 48px; display: flex; flex-direction: column;
   justify-content: flex-end; color: #fff;
@@ -446,17 +448,19 @@ HERO_ALT = ("Pantry: The Cookbook. Delicious, practical recipes that are: "
             "designed to reduce food waste.")
 
 
-def hero_html() -> str:
-    """The Home hero: the "Pantry: The Cookbook" cover image (it already
-    carries the title and the four promises, so no text is laid over it;
-    the alt text repeats them for screen readers). Falls back to the
-    text-over-photo hero if the image file is missing."""
+def cookbook_html() -> str:
+    """The "Pantry: The Cookbook" cover (Home, beside the four promises)."""
     import html
 
     cover = photo_url("hero_cookbook")
-    if cover:
-        return (f'<div id="pantry-hero-cover"><img src="{cover}" '
-                f'alt="{html.escape(HERO_ALT)}"></div>')
+    if not cover:
+        return ""
+    return (f'<div id="pantry-cookbook"><img src="{cover}" '
+            f'alt="{html.escape(HERO_ALT)}"></div>')
+
+
+def hero_html() -> str:
+    """The big Pantry hero (Home tab only): the kitchen photo."""
     return (
         f'<div id="pantry-hero" style="{_bg(photo_url("home"), _OVERLAY)}">'
         '<p class="eyebrow">Welcome home</p>'
@@ -740,17 +744,29 @@ def _home_tab(app, app_state):
                     intro(text)
                     buttons.append((gr.Button(label, variant="primary"), target))
         section("✨ How Pantry Keeps It Honest")
+        promises = (
+            ("✅ Verified Recipes", "Every ingredient and amount is "
+             "checked against your kitchen before a recipe is "
+             "verified."),
+            ("🥦 Real Nutrition", "Calories and macros come from USDA "
+             "FoodData Central and Python math, never the AI's guess."),
+            ("🛒 Real Kroger Prices", "Costs come from your nearest "
+             "Kroger store, and cheaper swaps are re-checked."),
+            ("♻️ Less Food Waste", "Use What Spoils First cooks the "
+             "oldest food first, and I Cooked This keeps your kitchen "
+             "list up to date."),
+        )
         with gr.Row(equal_height=True):
-            for title, text in (
-                ("✅ Only What You Have", "Every ingredient and amount is "
-                 "checked against your kitchen before a recipe is verified."),
-                ("🥦 Real Nutrition", "Calories and macros come from USDA "
-                 "FoodData Central and Python math, never the AI's guess."),
-                ("🛒 Real Prices", "Costs come from your nearest Kroger store, "
-                 "and cheaper swaps are re-checked."),
-            ):
-                with gr.Column(elem_classes=["pantry-card"]):
-                    gr.Markdown(f"**{title}**\n\n{text}")
+            with gr.Column(scale=1, min_width=320):
+                gr.HTML(cookbook_html())
+            with gr.Column(scale=1, min_width=320):
+                for pair in (promises[:2], promises[2:]):  # 2 x 2 cards
+                    with gr.Row(equal_height=True):
+                        for title, text in pair:
+                            with gr.Column(elem_classes=["pantry-card",
+                                                         "pk-promise"],
+                                           min_width=160):
+                                gr.Markdown(f"**{title}**\n\n{text}")
         app.load(lambda: kitchen_snapshot(app_state.db), None, [snapshot])
     return buttons
 
