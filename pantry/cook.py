@@ -112,8 +112,17 @@ def build_cook_prompt(
     feedback: str = "",
     avoid_titles: list[str] | None = None,
     allow_to_buy: bool = False,
+    servings: int | None = None,
+    must_include: list[str] | None = None,
+    request: str = "",
+    surprise: bool = False,
 ) -> str:
     """Prompt for one recipe, quantities in grams.
+
+    Cook preferences (all optional): ``servings`` fixes the serving count,
+    ``must_include`` names inventory items the dish is built around (hard
+    requirement, checked after generation), ``request`` is a free-text idea
+    ("potato with a protein"), and ``surprise`` asks for a less obvious dish.
 
     Inventory-only by default (Cook Now). ``allow_to_buy`` lets the model add
     a few store-bought ingredients (meal planning feeds the shopping list).
@@ -141,6 +150,23 @@ def build_cook_prompt(
         "",
         f"Spiciness target: {heat_phrase(heat)} (scale 0-5).",
     ]
+    if must_include:
+        parts.append(
+            "MUST INCLUDE as main components (a real amount, not a garnish): "
+            + ", ".join(must_include)
+            + ". Everything else is your choice.")
+    if request.strip():
+        parts.append(
+            f'The cook asked for: "{request.strip()}". Follow it as closely '
+            "as the available ingredients allow.")
+    if surprise:
+        parts.append(
+            "SURPRISE ME: skip the most obvious dish — pick something "
+            "creative but still practical for a home cook.")
+    if servings:
+        parts.append(
+            f"Make exactly {int(servings)} serving(s): set servings to "
+            f"{int(servings)} and size the ingredient totals for that many.")
     if use_soon:
         parts.append(
             "PRIORITY: use the items marked '(use within N days)' first — "
@@ -159,8 +185,10 @@ def build_cook_prompt(
             + f" (within {float(macro_targets.get('tolerance_pct', 10)):g}%)."
         )
         parts.append(
-            "Adjust the serving count and ingredient quantities so the "
-            "per-serving macros land close to those targets."
+            ("Adjust ingredient quantities (keep the serving count) so the "
+             if servings else
+             "Adjust the serving count and ingredient quantities so the ")
+            + "per-serving macros land close to those targets."
         )
     if budget:
         parts.append(f"Budget: recipe should cost no more than ${budget.get('max_cost', 0):.2f}.")
@@ -255,6 +283,64 @@ def scale_to_targets(recipe: dict, macro_data: dict, macro_targets: dict) -> dic
 scale_to_energy_target = scale_to_targets
 
 
+def fit_servings(recipe: dict, servings: int | None) -> dict:
+    """Force the requested serving count. Quantities are recipe totals, so a
+    model that answers for a different count is rescaled exactly
+    (2 servings -> 4 doubles every gram amount)."""
+    import copy
+
+    if not servings:
+        return recipe
+    want = max(1, int(servings))
+    try:
+        have = int(recipe.get("servings"))
+    except (TypeError, ValueError):
+        have = 0
+    out = copy.deepcopy(recipe)
+    out["servings"] = want
+    if have > 0 and have != want:
+        factor = want / have
+        for ing in out.get("ingredients", []):
+            qty = ing.get("quantity_g")
+            if isinstance(qty, (int, float)):
+                ing["quantity_g"] = round(float(qty) * factor, 1)
+    return out
+
+
+def missing_bases(recipe: dict, must_include: list[str] | None) -> list[str]:
+    """Requested base ingredients the recipe does not use. Exact name or
+    alias only: a fuzzy embedding match could let "beef broth" pass for
+    "ground beef", and Cook Now already requires exact inventory names."""
+    from pantry.matching import match_all
+
+    if not must_include:
+        return []
+    names = [str(i.get("name", "")) for i in recipe.get("ingredients", [])
+             if (i.get("quantity_g") or 0) > 0]
+    used = {r.matched_name for r in match_all(names, list(must_include), [])
+            if r.matched}
+    return [b for b in must_include if b not in used]
+
+
+def _check_bases(report: VerifyReport, recipe: dict,
+                 must_include) -> VerifyReport:
+    """Add the 'requested' check: every base ingredient must be used."""
+    from pantry.verify import CheckResult
+
+    if not must_include:
+        return report
+    missing = missing_bases(recipe, must_include)
+    if not missing:
+        report.checks["requested"] = CheckResult(
+            "ok", [f"uses {', '.join(must_include)}"])
+        return report
+    errors = [f"Requested base ingredient not used: {m}" for m in missing]
+    report.checks["requested"] = CheckResult("failed", errors)
+    report.errors = [*report.errors, *errors]
+    report.passed = False
+    return report
+
+
 def generate_recipe(
     clients,
     db,
@@ -266,6 +352,10 @@ def generate_recipe(
     budget: dict | None = None,
     avoid_titles: list[str] | None = None,
     allow_to_buy: bool = False,
+    servings: int | None = None,
+    must_include: list[str] | None = None,
+    request: str = "",
+    surprise: bool = False,
 ) -> tuple[dict, list[VerifyReport]]:
     """Generate + verify a recipe from the confirmed inventory.
 
@@ -279,22 +369,36 @@ def generate_recipe(
         )
     staples = db.get_staples()
     inventory_names = [i["name"] for i in items]
+    must_include = [b for b in (must_include or []) if b]
+    not_stocked = [b for b in must_include if b not in inventory_names]
+    if not_stocked:
+        raise CookNowError(
+            "Base ingredient(s) not in your inventory: "
+            + ", ".join(not_stocked) + ".")
+    prefs = dict(servings=servings, must_include=must_include,
+                 request=request or "", surprise=surprise)
     prompt = build_cook_prompt(
         items, staples, heat=heat, use_soon=use_soon,
         macro_targets=macro_targets, budget=budget,
-        avoid_titles=avoid_titles, allow_to_buy=allow_to_buy,
+        avoid_titles=avoid_titles, allow_to_buy=allow_to_buy, **prefs,
     )
+
+    def verify(candidate, attempt):
+        report = _verify(clients, candidate, inventory_names, staples,
+                         macro_targets, budget, attempt,
+                         allow_to_buy=allow_to_buy, inventory_items=items)
+        return _check_bases(report, candidate, must_include)
+
     reports: list[VerifyReport] = []
     recipe: dict = {}
     for attempt in range(1, attempts + 1):
         recipe = clients.qwen.chat_json(
             [{"role": "user", "content": prompt}],
             schema=RECIPE_SCHEMA,
-            temperature=0.3,
+            temperature=0.8 if surprise and attempt == 1 else 0.3,
         )
-        report = _verify(clients, recipe, inventory_names, staples,
-                         macro_targets, budget, attempt,
-                         allow_to_buy=allow_to_buy, inventory_items=items)
+        recipe = fit_servings(recipe, servings)
+        report = verify(recipe, attempt)
         reports.append(report)
         if report.passed:
             break
@@ -308,10 +412,7 @@ def generate_recipe(
         if macro_targets and report.macros:
             scaled = scale_to_targets(recipe, report.macros or {},
                                       macro_targets)
-            scaled_report = _verify(clients, scaled, inventory_names, staples,
-                                    macro_targets, budget, attempt,
-                                    allow_to_buy=allow_to_buy,
-                                    inventory_items=items)
+            scaled_report = verify(scaled, attempt)
             if scaled_report.passed:
                 return scaled, [*reports, scaled_report]
         feedback = "\n".join(f"- {e}" for e in fixable)
@@ -338,7 +439,7 @@ def generate_recipe(
         prompt = build_cook_prompt(
             items, staples, heat=heat, use_soon=use_soon,
             macro_targets=macro_targets, budget=budget, feedback=feedback,
-            avoid_titles=avoid_titles, allow_to_buy=allow_to_buy,
+            avoid_titles=avoid_titles, allow_to_buy=allow_to_buy, **prefs,
         )
     return recipe, reports
 

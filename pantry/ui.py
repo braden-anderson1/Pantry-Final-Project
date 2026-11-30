@@ -369,9 +369,26 @@ def format_report_markdown(report) -> str:
 # -- Cook Now tab ------------------------------------------------------------
 
 def _cook_tab(app, app_state) -> None:
-    with gr.Tab("Cook Now"):
+    with gr.Tab("Cook Now") as cook_tab:
         intro("A recipe made only from what's in your kitchen, checked "
               "against your inventory, USDA nutrition and Kroger prices.")
+        gr.Markdown("### What are you in the mood for? _(all optional)_")
+        with gr.Row():
+            base_dd = gr.Dropdown(
+                label="Build it around (pick 0+ items from your pantry)",
+                choices=[], multiselect=True, interactive=True)
+            request_box = gr.Textbox(
+                label="Anything else?",
+                placeholder="e.g. potato with some protein, something "
+                            "taco-like, a quick breakfast")
+        with gr.Row():
+            servings_in = gr.Number(
+                value=2, minimum=1, maximum=12, precision=0,
+                label="Servings (how many people you're cooking for)")
+            surprise_chk = gr.Checkbox(
+                value=False,
+                label="🎲 Surprise me (something less obvious)")
+        targets_md = gr.Markdown("")
         with gr.Row():
             heat_slider = gr.Slider(
                 minimum=0, maximum=5, step=1, value=1,
@@ -425,16 +442,43 @@ def _cook_tab(app, app_state) -> None:
         def dropdown_update(choices):
             return gr.update(choices=choices, value=None)
 
-        def do_generate(heat, soon):
+        def targets_summary():
+            targets = app_state.db.get_targets()
+            if not targets:
+                return ("_Macro targets: off — set calories/protein/carbs/"
+                        "fat per meal or per day on the **Targets & Budget** "
+                        "tab and recipes will be built and verified "
+                        "against them._")
+            labels = {"energy_kcal": ("kcal", ""), "protein_g": ("protein", "g"),
+                      "carbs_g": ("carbs", "g"), "fat_g": ("fat", "g")}
+            parts = [f"{labels[k][0]} {v:g}{labels[k][1]}"
+                     for k, v in targets.items() if k in labels and v]
+            return (f"🎯 Macro targets per serving: {', '.join(parts)} "
+                    f"(±{targets.get('tolerance_pct', 10):g}%) — change on "
+                    "the **Targets & Budget** tab.")
+
+        def refresh_prefs(selected):
+            names = inventory_choices()
+            keep = [s for s in (selected or []) if s in names]
+            return gr.update(choices=names, value=keep), targets_summary()
+
+        def do_generate(heat, soon, bases, request, servings, surprise):
             if app_state.clients is None:
                 return ("⚠️ " + VISION_UNAVAILABLE, "_No recipe yet._", "",
                         dropdown_update([]), dropdown_update([]), None)
             try:
+                servings = int(servings) if servings else None
+                if servings is not None and not 1 <= servings <= 12:
+                    return ("⚠️ Servings must be between 1 and 12.",
+                            gr.update(), gr.update(), gr.update(),
+                            gr.update(), gr.update())
                 recipe, reports = generate_recipe(
                     app_state.clients, app_state.db,
                     heat=int(heat or 0), use_soon=bool(soon),
                     macro_targets=app_state.db.get_targets() or None,
-                    budget=app_state.db.get_budget())
+                    budget=app_state.db.get_budget(),
+                    servings=servings, must_include=list(bases or []),
+                    request=request or "", surprise=bool(surprise))
                 report = reports[-1]
                 msg = ("✅ Recipe generated." if report.passed else
                        f"⚠️ Recipe generated but **UNVERIFIED** after "
@@ -543,9 +587,14 @@ def _cook_tab(app, app_state) -> None:
             except Exception as exc:
                 return friendly_error("check cheaper swaps", exc)
 
-        generate_btn.click(do_generate, [heat_slider, use_soon],
+        generate_btn.click(do_generate,
+                           [heat_slider, use_soon, base_dd, request_box,
+                            servings_in, surprise_chk],
                            [status, recipe_md, report_md, sub_ingredient,
                             sub_replacement, recipe_state])
+        # inventory and targets change on other tabs: refresh on entry
+        cook_tab.select(refresh_prefs, [base_dd], [base_dd, targets_md])
+        app.load(refresh_prefs, [base_dd], [base_dd, targets_md])
         sub_outputs = [sub_status, recipe_md, report_md, sub_ingredient,
                        sub_replacement, recipe_state]
         swap_btn.click(lambda i, r, cur: do_substitute(i, r, False, cur),

@@ -104,7 +104,11 @@ Targets & Budget, Settings/Help. Ten more bugs turned up (bottom rows of
 docs/BUG_LOG.md), all fixed with regressions in
 `tests/test_live_run_findings.py`.
 
-- Full suite: **320 passed** on Windows.
+- Full suite: **388 passed** on Windows (13 in
+  `tests/test_cook_preferences.py` for base ingredients, servings and
+  Surprise me; live: potato + ground beef for 4, "potato with some
+  protein" for 2, and Surprise me with 600 kcal / 40 g protein targets all
+  came back VERIFIED).
 - With no USDA/Kroger keys every recipe is correctly UNVERIFIED (macros and
   price "unavailable"); inventory checks pass.
 - With a USDA key: three more bugs found and fixed (last BUG_LOG rows).

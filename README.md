@@ -23,7 +23,11 @@ nutrition database, and real prices, regenerating anything that fails.
    available. Photos are resized before sending and never saved.
 2. **Cook Now** — recipes from inventory + staples only; heat slider (0–5),
    ingredient substitutions drawn from inventory, use-it-before-it-goes-bad
-   mode, verification report on every recipe.
+   mode, verification report on every recipe. Optional preferences: build
+   it around chosen pantry items (verified as a `requested` check), a
+   free-text idea ("potato with some protein"), Surprise me, and a
+   serving count (quantities scale to it; macros are per serving and use
+   the targets from Targets & Budget).
 3. **Reverse Engineer** — photo of a restaurant dish → home-cookable version
    with grams, compared against your inventory (have / missing / to-buy).
 4. **Macros** — calories, protein, carbs, fat per serving computed from USDA
@@ -155,7 +159,7 @@ Then open **http://127.0.0.1:7860** in your browser. Full walkthrough:
 | Feature | Where | Try it |
 |---------|-------|--------|
 | Inventory scan | Inventory tab | Upload fridge/pantry photos → **Scan photos** → edit (or **+ Add row** to type items) → **Save to my kitchen**. Only saved items are used. Staples are under **Pantry staples**. |
-| Cook Now | Cook Now tab | **Make me a recipe** (spiciness 0–5, **Use what spoils first**). Read the verification report next to it. **Change an ingredient** to swap/remove, **Make it cheaper** for cheaper swaps. |
+| Cook Now | Cook Now tab | Optionally pick items to build it around, type an idea, tick Surprise me, set servings; **Make me a recipe** (spiciness 0–5, **Use what spoils first**). Read the verification report next to it. **Change an ingredient** to swap/remove, **Make it cheaper** for cheaper swaps. |
 | Reverse Engineer | Reverse Engineer tab | Upload a restaurant dish photo → **Make it at home** → see what you have / to-buy. |
 | Macros + targets | Target recipes → Targets & Budget tab | Every recipe shows macros/serving **from USDA**. Set daily or per-meal targets with tolerance; recipes that miss them come back UNVERIFIED, not faked. |
 | Grocery planning | Meal Plan & Groceries tab | Pick 1–7 days → **Plan my meals** → **Build shopping list** (merged, inventory-subtracted, section-grouped). |
@@ -165,7 +169,7 @@ Then open **http://127.0.0.1:7860** in your browser. Full walkthrough:
 ## Tests
 
 - Unit/integration suite (mocked external services, no network, no real
-  keys): `.venv/bin/pytest -q` → 320 tests (Windows:
+  keys): `.venv/bin/pytest -q` → 388 tests (Windows:
   `.venv\Scripts\python -m pytest -q`).
 - LIVE smoke test (real class endpoints + USDA + Kroger; prints no secrets;
   skip services whose keys are missing): `.venv/bin/python scripts/smoke_test.py 80202`.
