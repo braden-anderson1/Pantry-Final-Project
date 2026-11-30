@@ -17,11 +17,17 @@ import sys
 
 SKIP_DIRS = {".git", ".venv", "venv", "env", "data", "__pycache__",
              ".pytest_cache", ".mypy_cache", ".ruff_cache", "node_modules"}
+# A secret line names a key/secret/token: "USDA_API_KEY=..." in .env and
+# "API Key: ..." (with a space) in the class handout. Other settings such as
+# KROGER_ZIP_CODE=80202 or "Base URL: ..." are not secrets and must not be
+# collected, or every doc mentioning the ZIP is reported as a leak.
 _VALUE_LINE = re.compile(
-    r"^\s*[A-Za-z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CLIENT_ID|CONSUMER_KEY)"
+    r"^\s*[A-Za-z0-9_ ]*?(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CLIENT[ _]ID)"
     r"\s*[:=]\s*(.+?)\s*$",
     re.I,
 )
+# .env.example placeholders ("your_usda_api_key_here") are not secrets
+_PLACEHOLDER = re.compile(r"^(your[_-].*|<.*>|changeme|x+)$", re.I)
 
 
 def collect_secrets(sources):
@@ -36,9 +42,10 @@ def collect_secrets(sources):
             if not line or line.startswith("#"):
                 continue
             m = _VALUE_LINE.match(line)
-            value = (m.group(1) if m else
-                     (line.split("=", 1)[1] if "=" in line else "")).strip()
-            if len(value) >= 4:
+            if not m:
+                continue
+            value = m.group(1).strip().strip("'\"")
+            if len(value) >= 4 and not _PLACEHOLDER.match(value):
                 secrets.append(value)
     return secrets
 

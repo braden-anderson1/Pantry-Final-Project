@@ -30,6 +30,21 @@ def search_term(name: str) -> str:
     return term if len(term) >= TERM_MIN_CHARS else ""
 
 
+def fallback_terms(name: str) -> list[str]:
+    """Search terms to try in order. Kroger's search is strict: "Regular
+    Ground Beef" finds nothing while "ground beef" finds five products, and
+    LLM names often lead with words like "Regular" or "Fresh". So: the full
+    term, then its last 3 words, then its last 2 (at most 3 searches)."""
+    words = search_term(name).split()
+    terms = [" ".join(words)] if words else []
+    for keep in (3, 2):
+        if len(words) > keep:
+            short = " ".join(words[-keep:])
+            if len(short) >= TERM_MIN_CHARS and short not in terms:
+                terms.append(short)
+    return terms
+
+
 def _positive(value):
     try:
         value = float(value)
@@ -228,8 +243,12 @@ class KrogerClient:
         """
         from pantry.units import package_grams
 
-        listings = self.products(term, location_id=location_id)
-        priced = [p for p in listings if p["price"] is not None]
+        priced = []
+        for candidate in fallback_terms(term):
+            listings = self.products(candidate, location_id=location_id)
+            priced = [p for p in listings if p["price"] is not None]
+            if priced:
+                break
         if not priced:
             raise KrogerError(
                 f"No priced Kroger products found for '{term}'."

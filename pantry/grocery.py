@@ -87,22 +87,80 @@ def llm_sections(names: list[str], qwen) -> dict[str, str]:
     return out
 
 
+# Names whose words would otherwise mislead (black PEPPER is a spice, not a
+# bell pepper; PEANUT butter is not dairy). Checked first, as whole phrases.
+SECTION_OVERRIDES = {
+    "black pepper": "pantry", "white pepper": "pantry",
+    "peppercorn": "pantry", "red pepper flake": "pantry",
+    "cayenne pepper": "pantry", "pepperoni": "meat",
+    "cornstarch": "pantry", "corn starch": "pantry", "cornmeal": "pantry",
+    "peanut butter": "pantry", "almond butter": "pantry",
+    "coconut milk": "pantry", "buttermilk": "dairy", "cream cheese": "dairy",
+    "egg noodle": "pantry", "garlic bread": "bakery",
+}
+# Processed / shelf-stable forms: "tomato paste", "garlic powder",
+# "chicken broth" belong in the pantry aisle whatever the main word is.
+PANTRY_FORMS = {
+    "powder", "paste", "flake", "dried", "canned", "can", "broth", "stock",
+    "starch", "seasoning", "extract", "sauce", "jarred", "noodle", "pasta",
+}
+
+
+def _singular(word: str) -> str:
+    if len(word) > 4 and word.endswith("oes"):
+        return word[:-2]
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if word.endswith("s") and not word.endswith(("ss", "us")) and len(word) > 3:
+        return word[:-1]
+    return word
+
+
+def _has(words: list[str], table) -> bool:
+    """Whole-word / whole-phrase match (so 'pepper' never hits 'pepperoni')."""
+    text = " " + " ".join(words) + " "
+    return any(f" {_singular_phrase(t)} " in text for t in table)
+
+
+def _singular_phrase(phrase: str) -> str:
+    return " ".join(_singular(w) for w in phrase.split())
+
+
 def section_for(name: str) -> str:
-    """Store section for an ingredient name (rule-based, best effort)."""
-    n = name.lower()
-    if any(w in n for w in FROZEN):
+    """Store section for an ingredient name (rule-based, best effort).
+
+    Whole words, not substrings, and specific phrases before general ones.
+    Anything still unplaced is "other" and goes to the LLM in one call.
+    """
+    import re
+
+    words = [_singular(w) for w in re.findall(r"[a-z]+", name.lower())]
+    if not words:
+        return "other"
+    for phrase, section in SECTION_OVERRIDES.items():
+        if _has(words, [phrase]):
+            return section
+    if _has(words, FROZEN):
         return "frozen"
-    if any(w in n for w in PRODUCE):
-        return "produce"
-    if any(w in n for w in DAIRY):
-        return "dairy"
-    if any(w in n for w in MEAT):
-        return "meat"
-    if any(w in n for w in BAKERY):
-        return "bakery"
-    if any(w in n for w in PANTRY):
+    if _has(words, PANTRY_FORMS):
         return "pantry"
+    for section, table in (("bakery", BAKERY), ("meat", MEAT),
+                           ("dairy", DAIRY), ("produce", PRODUCE),
+                           ("pantry", PANTRY)):
+        if _has(words, table):
+            return section
     return "other"
+
+
+def count_hint(name: str, grams: float) -> str:
+    """" (about 1)" for items bought by count (eggs, onions, lemons), so the
+    list doesn't say "eggs — 40 g" with no number you can buy."""
+    from pantry.units import _each_grams_for
+
+    per = _each_grams_for(name)
+    if not per or grams <= 0:
+        return ""
+    return f" (about {max(1, math.ceil(grams / per - 0.05))})"
 
 
 def aggregate_needs(recipes: list[dict]) -> dict:
@@ -210,12 +268,15 @@ def build_shopping_list(
         for need in sorted(items, key=lambda n: sorted(n["names"])[0]):
             grams = need["grams"]
             label = sorted(need["names"])[0]
+            # counts only for fresh items sold singly (not "1 black pepper")
+            hint = (count_hint(label, grams)
+                    if section in ("produce", "dairy", "meat") else "")
             extra = (
                 f" (need {grams + need['covered_by']:g} g, you have "
                 f"{need['covered_by']:g} g)"
                 if need.get("covered_by") else ""
             )
-            lines.append(f"- {label} — {grams:g} g{extra}")
+            lines.append(f"- {label} — {grams:.0f} g{hint}{extra}")
     return {
         "needs": needs,
         "kept": kept,

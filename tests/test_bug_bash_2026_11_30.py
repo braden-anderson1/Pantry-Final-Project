@@ -174,3 +174,62 @@ def test_revise_retries_fixable_failures(stocked_db):
 def test_prompt_defines_quantity_as_uncooked_weight():
     prompt = build_cook_prompt(INVENTORY, STAPLES)
     assert "UNCOOKED weight" in prompt
+
+
+# -- second batch: store sections, Kroger search, UI ------------------------------
+
+@pytest.mark.parametrize("name,section", [
+    ("black pepper", "pantry"), ("cornstarch", "pantry"), ("pepperoni", "meat"),
+    ("chicken broth", "pantry"), ("tomato paste", "pantry"),
+    ("garlic powder", "pantry"), ("corn tortilla", "bakery"),
+    ("peanut butter", "pantry"), ("coconut milk", "pantry"),
+    ("red pepper flakes", "pantry"), ("bell peppers", "produce"),
+    ("sweet potatoes", "produce"), ("buttermilk", "dairy"),
+    ("egg noodles", "pantry"), ("Organic Ground Beef", "meat"),
+])
+def test_store_sections_use_whole_words(name, section):
+    from pantry.grocery import section_for
+    assert section_for(name) == section
+
+
+def test_kroger_search_falls_back_to_shorter_terms():
+    from pantry.clients.kroger import fallback_terms
+    assert fallback_terms("Regular Ground Beef (80/20 or 85/15)") == [
+        "Regular Ground Beef", "Ground Beef"]
+    assert fallback_terms("salt") == ["salt"]
+
+
+def test_best_price_tries_the_shorter_term(monkeypatch):
+    from pantry.clients.kroger import KrogerClient
+    client = KrogerClient("id", "secret", "80202")
+    seen = []
+
+    def products(term, location_id=None, limit=5):
+        seen.append(term)
+        return ([{"price": 5.0, "size": "1 lb", "size_unit": None}]
+                if term == "Ground Beef" else [])
+    monkeypatch.setattr(client, "products", products)
+    assert client.best_price("Regular Ground Beef", location_id="1")["price"] == 5.0
+    assert seen == ["Regular Ground Beef", "Ground Beef"]
+
+
+def test_shopping_list_counts_fresh_items_but_not_spices():
+    out = build_shopping_list(
+        [{"ingredients": [{"name": "eggs", "quantity_g": 100},
+                          {"name": "black pepper", "quantity_g": 2}]}],
+        [], [])
+    text = "\n".join(out["list"])
+    assert "eggs — 100 g (about 2)" in text
+    assert "black pepper — 2 g\n" in text + "\n"
+
+
+def test_missing_services_are_named_on_the_main_screen(db):
+    from pantry.ui import degraded_services
+    clients = SimpleNamespace(usda=SimpleNamespace(api_key=""),
+                              kroger=SimpleNamespace(client_id="x", zip_code=None))
+    notes = degraded_services(clients, db)
+    assert any("USDA" in n for n in notes)
+    assert any("ZIP" in n for n in notes)
+    db.set_kroger_zip("80202")
+    clients.usda.api_key = "k"
+    assert degraded_services(clients, db) == []

@@ -55,7 +55,7 @@ def main() -> int:
 
     if settings.has_usda_key:
         check("usda search 'milk'", lambda: _usda_search(clients))
-        check("usda nutrients 169999 (milk, whole)", lambda: _usda_nutrients(clients))
+        check("usda nutrients 171265 (milk, whole)", lambda: _usda_nutrients(clients))
     else:
         print("SKIP  usda: USDA_API_KEY not set")
 
@@ -105,7 +105,7 @@ def _usda_search(clients):
 
 
 def _usda_nutrients(clients):
-    macros = clients.usda.food_nutrients(169999)
+    macros = clients.usda.food_nutrients(171265)
     return f"kcal={macros['energy_kcal']} P={macros['protein_g']} C={macros['carbs_g']} F={macros['fat_g']}"
 
 

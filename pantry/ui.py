@@ -218,14 +218,22 @@ def _inventory_tab(app, app_state) -> None:
                 msg += " Add or edit rows first."
             return empty_editor(), msg, refresh_inventory(), []
 
-        def do_remove_inventory(selected_ids):
-            ids = sorted({int(i) for i in (selected_ids or [])}, reverse=True)
-            items = app_state.db.list_items()
+        def do_remove_inventory(selected_rows, table_df):
+            # Delete by the id shown in the clicked row, not by position in a
+            # fresh DB read: the table on screen can be stale (another browser
+            # tab added or removed items), and then a position deletes the
+            # wrong item.
+            rows = sorted({int(i) for i in (selected_rows or [])})
             removed = 0
-            for i in ids:
-                if 0 <= i < len(items):
-                    app_state.db.delete_item(items[i]["id"])
-                    removed += 1
+            for i in rows:
+                if table_df is None or not 0 <= i < len(table_df):
+                    continue
+                try:
+                    item_id = int(table_df.iloc[i]["id"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                app_state.db.delete_item(item_id)
+                removed += 1
             # indices refer to the OLD table -> always reset the selection
             return (refresh_inventory(),
                     f"Removed {removed} item(s)." if removed else "Select items to remove.",
@@ -253,12 +261,15 @@ def _inventory_tab(app, app_state) -> None:
         confirm_btn.click(do_confirm, [editor],
                           [editor, scan_status, inv_table, sel_state])
         inv_table.select(on_editor_select, [inv_sel_state], [inv_sel_state])
-        remove_inv_btn.click(do_remove_inventory, [inv_sel_state],
+        remove_inv_btn.click(do_remove_inventory, [inv_sel_state, inv_table],
                              [inv_table, inv_status, inv_sel_state])
         clear_inv_btn.click(do_clear_inventory, None,
                             [inv_table, inv_status, inv_sel_state])
         staples_btn.click(do_save_staples, [staples_box], [staples_status])
         app.load(lambda: refresh_inventory(), None, [inv_table])
+        # the staples box was only filled when the server started, so a new
+        # browser tab showed (and Save re-wrote) an out-of-date list
+        app.load(refresh_staples_box, None, [staples_box])
 
 
 def format_recipe_markdown(recipe: dict, report, *,
@@ -370,9 +381,11 @@ def _cook_tab(app, app_state) -> None:
             if not ingredient:
                 return ("Choose a recipe ingredient.",) + unchanged
             if remove:
+                # live, "remove spinach" came back with broccoli swapped in
                 instruction = (f"Remove the ingredient '{ingredient}' from "
                                "the recipe and adjust quantities and "
-                               "instructions so it still works.")
+                               "instructions so it still works. Do NOT add "
+                               "any new ingredient in its place.")
             else:
                 if not replacement:
                     return ("Choose a replacement from inventory (or use Remove).",) + unchanged
@@ -462,6 +475,9 @@ def _cook_tab(app, app_state) -> None:
                          sub_outputs)
         suggest_btn.click(do_suggest, [recipe_state], [sub_status, subs_md])
         swaps_btn.click(do_swaps, [recipe_state], [swaps_md])
+        # suggestions belong to the previous recipe once a new one is made
+        generate_btn.click(lambda: ("", "", ""), None,
+                           [sub_status, subs_md, swaps_md])
 
 
 # -- Reverse Engineer tab -----------------------------------------------------
@@ -500,7 +516,11 @@ def _reverse_tab(app, app_state) -> None:
                 dish = out["dish"]
                 report = out["report"]
                 dish_text = (f"### {dish.get('dish', 'Dish')}\n"
-                             f"_{dish.get('description', '')}_")
+                             f"_{dish.get('description', '')}_\n\n"
+                             "ℹ️ **This is an approximation**, not the "
+                             "restaurant's actual recipe: the dish was "
+                             "identified from a photo and the home version "
+                             "was written by AI.")
                 comparison = out["comparison"]
                 have_lines = (
                     f"- ✅ You have: {', '.join(h['name'] for h in comparison['have']) or 'none'}"
@@ -626,6 +646,9 @@ def _targets_tab(app, app_state) -> None:
             app_state.db.set_targets(targets.to_dict())
             if targets.mode == "none":
                 return "Targets disabled."
+            if not any(targets.values.values()):
+                return ("⚠️ Enter at least one target value above 0 — no "
+                        "targets are applied yet.")
             parts = [f"{k}={v:g}"
                      for k, v in targets.values.items() if v]
             return (f"✅ Saved ({targets.mode}, {targets.tolerance_pct:g}% "
@@ -644,6 +667,10 @@ def _targets_tab(app, app_state) -> None:
         save_budget_btn.click(do_save_budget, [budget_in], [budget_status])
         app.load(refresh_target_controls, None,
                  [mode, kcal_in, protein_in, carbs_in, fat_in, tolerance_in])
+        # ZIP and budget were only read when the server started; a new tab
+        # showed stale values that "Save" would write back.
+        app.load(lambda: (app_state.db.get_kroger_zip() or "", load_budget()),
+                 None, [zip_box, budget_in])
 
 
 # -- Meal Plan & Groceries tab ------------------------------------------------
@@ -756,6 +783,9 @@ def _plan_tab(app, app_state):
                                     [days, plan_heat, plan_soon, plan_buy],
                                     [plan_status, plan_md, plan_state])
         list_btn.click(do_list, [plan_state], [list_md])
+        # an old shopping list (or "Generate a meal plan first.") must not
+        # stay under a newly generated plan
+        plan_btn.click(lambda: "", None, [list_md])
         return plan_event
 
 
@@ -893,6 +923,22 @@ def _settings_tab(app, app_state) -> None:
 
 # -- app assembly ------------------------------------------------------------
 
+def degraded_services(clients, db) -> list[str]:
+    """Plain-language notes for each outside service that is not set up
+    (shown on the main screen, not only in Settings/Help)."""
+    missing = []
+    usda = getattr(clients, "usda", None)
+    kroger = getattr(clients, "kroger", None)
+    if not getattr(usda, "api_key", ""):
+        missing.append("no USDA key, so macros are unavailable")
+    if not getattr(kroger, "client_id", ""):
+        missing.append("no Kroger keys, so prices are unavailable")
+    elif not (db.get_kroger_zip() or getattr(kroger, "zip_code", None)):
+        missing.append("no store ZIP, so prices are unavailable (set one in "
+                       "Targets & Budget)")
+    return missing
+
+
 class AppState:
     """Holds long-lived app dependencies (set after construction)."""
 
@@ -919,6 +965,14 @@ def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
                 "missing or unreadable). Features that need the vision/LLM "
                 "service will show errors; inventory editing still works."
             )
+        else:
+            missing = degraded_services(clients, db)
+            if missing:
+                gr.Markdown(
+                    "⚠️ **Running with reduced checks:** "
+                    + "; ".join(missing)
+                    + ". Recipes still work but stay **UNVERIFIED**. "
+                    "See Settings/Help.")
         with gr.Tabs():
             _inventory_tab(app, app_state)
             _cook_tab(app, app_state)

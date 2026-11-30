@@ -366,10 +366,22 @@ class TestUI:
         db.add_items([{"name": n} for n in ("a", "b", "c", "d")])
         app = build_ui(None, db)
         remove = callback(app, "do_remove_inventory")
-        _, _, selection = remove.fn([0])
+        table = pd.DataFrame(db.list_items())
+        table, _, selection = remove.fn([0], table)
         assert selection == []
-        _, _, _ = remove.fn([2])  # a fresh selection on the new table
+        _, _, _ = remove.fn([2], table)  # a fresh selection on the new table
         assert [i["name"] for i in db.list_items()] == ["b", "c"]
+
+    def test_inventory_remove_uses_row_id_even_when_table_is_stale(self, db):
+        # Bug bash 2026-11-30: removal went by position in a fresh DB read,
+        # so a stale table (another browser tab) deleted the wrong item.
+        from pantry.ui import build_ui
+        db.add_items([{"name": n} for n in ("a", "b", "c")])
+        app = build_ui(None, db)
+        stale = pd.DataFrame(db.list_items())       # what this tab shows
+        db.delete_item(db.list_items()[0]["id"])    # another tab removes "a"
+        callback(app, "do_remove_inventory").fn([2], stale)  # user clicks "c"
+        assert [i["name"] for i in db.list_items()] == ["b"]
 
     def test_clicking_a_selected_row_unselects_it(self, db):
         from pantry.ui import build_ui
