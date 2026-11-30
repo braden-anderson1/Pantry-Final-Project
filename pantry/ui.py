@@ -283,6 +283,141 @@ HEAD = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
         'ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">'
         + FORCE_LIGHT)
 
+# --- Loading state -----------------------------------------------------------
+# Gradio's default loading look (grey box over each output, pulsing border,
+# "processing | 2.4/18.0s" timer) is replaced by ONE app-wide indicator:
+# a thin gold bar along the top of the page plus a soft dim over the page with
+# a small card (sliding gold bar + a message that fits the current tab).
+# Pure CSS/JS in the page head; no Python handler changes.
+LOADING_CSS = """
+/* hide Gradio's per-component timers, grey covers and pulsing borders */
+.progress-text, .meta-text, .meta-text-center, .eta-bar,
+.progress-bar-wrap { display: none !important; }
+.generating { border-color: transparent !important; animation: none !important; }
+.wrap.default:not(.hide), .wrap.center:not(.hide) {
+  background: transparent !important; }
+.wrap.default:not(.hide) svg, .wrap.center:not(.hide) svg { display: none !important; }
+.pending { opacity: 1 !important; }
+
+#pantry-busy-top { position: fixed; top: 0; left: 0; right: 0; height: 3px;
+  z-index: 10001; overflow: hidden; opacity: 0; transition: opacity .25s ease;
+  pointer-events: none; }
+#pantry-busy-top::before { content: ""; position: absolute; top: 0; bottom: 0;
+  width: 35%; left: -35%; border-radius: 3px;
+  background: linear-gradient(90deg, transparent, GOLD, #E9D9A6, GOLD, transparent);
+  animation: pantrySlide 1.25s cubic-bezier(.45,0,.25,1) infinite; }
+
+#pantry-busy { position: fixed; inset: 0; z-index: 10000; display: flex;
+  align-items: center; justify-content: center; opacity: 0; visibility: hidden;
+  background: rgba(24, 22, 18, 0.34); backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+  transition: opacity .3s ease, visibility 0s linear .3s; cursor: progress; }
+#pantry-busy .pb-card { background: rgba(255,255,255,0.97); border-radius: 22px;
+  padding: 24px 30px 22px; width: min(380px, 86vw); text-align: center;
+  box-shadow: 0 30px 80px rgba(0,0,0,0.28); transform: translateY(8px) scale(.98);
+  transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+#pantry-busy .pb-title { font-family: SERIF; font-size: 1.35rem; font-weight: 700;
+  color: #1C1B19; margin: 0 0 4px; }
+#pantry-busy .pb-step { color: DARKGRAY; font-size: .92rem; min-height: 1.4em;
+  margin: 0 0 16px; transition: opacity .3s ease; }
+#pantry-busy .pb-track { position: relative; height: 6px; border-radius: 999px;
+  background: #EFE9DC; overflow: hidden; }
+#pantry-busy .pb-track::before { content: ""; position: absolute; top: 0; bottom: 0;
+  width: 40%; left: -40%; border-radius: 999px;
+  background: linear-gradient(90deg, #DCC890, GOLD, GOLDDARK);
+  animation: pantrySlide 1.4s cubic-bezier(.45,0,.25,1) infinite; }
+body.pantry-is-busy #pantry-busy { opacity: 1; visibility: visible;
+  transition: opacity .3s ease, visibility 0s; }
+body.pantry-is-busy #pantry-busy .pb-card { transform: none; }
+body.pantry-is-busy #pantry-busy-top { opacity: 1; }
+@keyframes pantrySlide { from { left: -40%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  #pantry-busy .pb-track::before, #pantry-busy-top::before {
+    animation: none !important; left: 0; width: 100%; opacity: .6; } }
+"""
+LOADING_CSS = (LOADING_CSS.replace("GOLDDARK", CU_GOLD_DARK)
+               .replace("SERIF", SERIF).replace("DARKGRAY", CU_DARK_GRAY)
+               .replace("GOLD", CU_GOLD))
+CSS = CSS + LOADING_CSS
+
+LOADING_JS = r"""<script>(function () {
+  // Messages per tab: [title, steps shown one after another]
+  var MSG = {
+    "Inventory": ["Reading your photos", ["Spotting what's in your kitchen",
+      "Estimating amounts", "Almost done"]],
+    "Cook Now": ["Cooking up your recipe", ["Checking what's in your kitchen",
+      "Looking up USDA nutrition", "Pricing it at Kroger",
+      "Double-checking every number"]],
+    "Reverse Engineer": ["Studying the dish", ["Figuring out what it is",
+      "Writing a home version", "Comparing with your kitchen",
+      "Checking nutrition and prices"]],
+    "Meal Plan": ["Planning your meals", ["Building each day's recipe",
+      "Checking nutrition and prices", "Merging your shopping list",
+      "Longer plans take a minute"]],
+    "Targets": ["Saving", ["Looking up your store"]],
+    "": ["Working on it", ["One moment"]]
+  };
+  var DELAY = 350;      // ms before showing: quick clicks never flash
+  var STEP_MS = 3200;   // ms per step message
+  var MAX_MS = 600000;  // never block the page for more than 10 minutes
+  var busySince = 0, showTimer = null, stepTimer = null, stepIdx = 0, shown = false;
+
+  function activeTab() {
+    var t = document.querySelector('button[role="tab"][aria-selected="true"]');
+    var label = t ? t.innerText : "";
+    for (var k in MSG) { if (k && label.indexOf(k) !== -1) return MSG[k]; }
+    return MSG[""];
+  }
+  function build() {
+    if (document.getElementById("pantry-busy")) return;
+    var top = document.createElement("div"); top.id = "pantry-busy-top";
+    var o = document.createElement("div"); o.id = "pantry-busy";
+    o.setAttribute("role", "status"); o.setAttribute("aria-live", "polite");
+    o.innerHTML = '<div class="pb-card"><p class="pb-title"></p>' +
+      '<p class="pb-step"></p><div class="pb-track"></div></div>';
+    document.body.appendChild(top); document.body.appendChild(o);
+  }
+  function setStep() {
+    var m = activeTab(), steps = m[1], el = document.querySelector("#pantry-busy .pb-step");
+    if (!el) return;
+    el.style.opacity = 0;
+    setTimeout(function () { el.textContent = steps[Math.min(stepIdx, steps.length - 1)] + "…";
+      el.style.opacity = 1; stepIdx++; }, 180);
+  }
+  function show() {
+    build(); shown = true; stepIdx = 0;
+    var m = activeTab();
+    document.querySelector("#pantry-busy .pb-title").textContent = m[0];
+    setStep(); stepTimer = setInterval(setStep, STEP_MS);
+    document.body.classList.add("pantry-is-busy");
+  }
+  function hide() {
+    clearTimeout(showTimer); showTimer = null;
+    clearInterval(stepTimer); stepTimer = null;
+    busySince = 0; shown = false;
+    document.body.classList.remove("pantry-is-busy");
+  }
+  function isBusy() {
+    return !!document.querySelector(".progress-text, .eta-bar, .generating");
+  }
+  function check() {
+    if (isBusy()) {
+      if (!busySince) busySince = Date.now();
+      if (Date.now() - busySince > MAX_MS) { hide(); return; }
+      if (!shown && !showTimer) showTimer = setTimeout(function () {
+        showTimer = null; if (isBusy()) show(); }, DELAY);
+    } else if (busySince) { hide(); }
+  }
+  function start() {
+    build();
+    new MutationObserver(check).observe(document.body,
+      {subtree: true, childList: true, attributes: true, attributeFilter: ["class"]});
+    setInterval(check, 500);  // backstop in case a mutation is missed
+  }
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();</script>"""
+HEAD = HEAD + LOADING_JS
+
 # Dark only behind the text (left); the photo shows clearly on the right.
 _OVERLAY = ("linear-gradient(100deg, rgba(0,0,0,0.80) 0%, "
             "rgba(0,0,0,0.45) 42%, rgba(0,0,0,0.0) 75%)")
@@ -906,9 +1041,17 @@ def _cook_tab(app, app_state) -> None:
                       "carbs_g": ("carbs", "g"), "fat_g": ("fat", "g")}
             parts = [f"{labels[k][0]} {v:g}{labels[k][1]}"
                      for k, v in targets.items() if k in labels and v]
+            from pantry.targets import MacroTargets, consistency_problem
+            problem = consistency_problem(MacroTargets(
+                mode="per_meal",
+                values={k: v for k, v in targets.items() if k in labels},
+                tolerance_pct=targets.get("tolerance_pct", 10)))
+            warn = (f"\n\n⚠️ **These targets can't all be met:** {problem} "
+                    "Every recipe will come back UNVERIFIED until you fix "
+                    "them on the **Targets & Budget** tab." if problem else "")
             return (f"🎯 Macro targets per serving: {', '.join(parts)} "
                     f"(±{targets.get('tolerance_pct', 10):g}%) — change on "
-                    "the **Targets & Budget** tab.")
+                    "the **Targets & Budget** tab." + warn)
 
         def refresh_prefs(selected):
             names = inventory_choices()
@@ -1318,6 +1461,13 @@ def _targets_tab(app, app_state) -> None:
                         "targets are applied yet.")
             parts = [f"{k}={v:g}"
                      for k, v in targets.values.items() if v]
+            from pantry.targets import consistency_problem
+            problem = consistency_problem(targets)
+            if problem:
+                return (f"⚠️ Saved, but these targets can't all be met: "
+                        f"{problem} Every recipe would come back UNVERIFIED. "
+                        f"Lower the calories or raise protein, carbs or fat "
+                        f"(protein and carbs are 4 kcal per gram, fat is 9).")
             return (f"✅ Saved ({targets.mode}, {targets.tolerance_pct:g}% "
                     f"tolerance): {', '.join(parts)}.")
 
