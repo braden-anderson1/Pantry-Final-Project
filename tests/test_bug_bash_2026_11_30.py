@@ -470,11 +470,17 @@ def test_cravings_refresh_resets_a_craving_you_no_longer_have(db):
     assert [v for _, v in protein["choices"]] == ["Any", "Eggs"]
 
 
-def test_cookbook_cover_sits_beside_the_promises(monkeypatch, tmp_path):
+def test_cookbook_cover_is_on_the_saved_tab(db, monkeypatch, tmp_path):
     import pantry.ui as ui
-    assert 'id="pantry-hero"' in ui.hero_html()        # kitchen hero is back
+    assert 'id="pantry-hero"' in ui.hero_html()         # Home keeps its hero
     cover = ui.cookbook_html()
-    assert 'id="pantry-cookbook"' in cover and "hero_cookbook.jpg" in cover
-    assert "USDA nutrition guidance" in cover           # alt text
-    monkeypatch.setattr(ui, "ASSETS", tmp_path)         # image missing -> nothing
+    assert 'id="pantry-cookbook"' in cover and "USDA nutrition guidance" in cover
+    app = ui.build_ui(None, db)
+    saved = next(b for b in app.blocks.values()
+                 if getattr(b, "label", None) == ui.TABS[6])
+    html = [c.value for c in app.blocks.values()
+            if type(c).__name__ == "HTML" and "pantry-cookbook" in str(c.value)]
+    assert len(html) == 1                                # shown once, on Saved
+    assert saved is not None
+    monkeypatch.setattr(ui, "ASSETS", tmp_path)          # image missing -> nothing
     assert ui.cookbook_html() == ""

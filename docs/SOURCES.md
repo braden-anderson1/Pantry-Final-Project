@@ -75,13 +75,14 @@ docs/BUILD_LOG.md.
 
 ## Images
 
-- `hero_cookbook.jpg` (Home, beside "How Pantry Keeps It Honest"; "Pantry: The Cookbook" cover) was
+- `hero_cookbook.jpg` (Saved tab, beside the plan picker; "Pantry: The Cookbook" cover) was
   **AI-generated with ChatGPT** by Jack Collins on 2026-11-30 (resized only).
   Its text is repeated as alt text for screen readers.
 Tab banner photos live in `pantry/assets/` (`pantry/assets/README.md` lists
 which photo is on which tab). All were supplied by Jack Collins on
 2026-11-30 from **Adobe Stock** (free collection, per Jack); the Inventory,
-Cook Now and Help banners are crops of the Home kitchen and the mezze board.
+Cook Now and Help banners are crops of the dark kitchen photo and the mezze
+board. The Home hero is a food collage (supplied 2026-11-30).
 **Before submission, record each photo's Adobe Stock ID/URL here and confirm
 it was downloaded with a license (no watermark).** Resized/cropped only.
 

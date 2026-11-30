@@ -110,7 +110,7 @@ body, .gradio-container { background:
   #F4F0E8 !important; }
 
 /* hero banner (your kitchen photo) */
-/* Home: the cookbook cover beside "How Pantry Keeps It Honest" */
+/* Saved: the cookbook cover beside the plan picker */
 #pantry-cookbook { border-radius: 20px; overflow: hidden; line-height: 0;
   height: 100%; box-shadow: 0 18px 44px rgba(0,0,0,0.16); }
 #pantry-cookbook img { width: 100%; height: 100%; min-height: 300px;
@@ -120,7 +120,7 @@ body, .gradio-container { background:
 #pantry-hero { position: relative; border-radius: 24px; overflow: hidden;
   min-height: 250px; padding: 44px 48px; display: flex; flex-direction: column;
   justify-content: flex-end; color: #fff;
-  background-color: #111; background-position: center 35%;
+  background-color: #111; background-position: center 50%;
   background-size: cover; background-repeat: no-repeat;
   box-shadow: 0 24px 60px rgba(0,0,0,0.25); animation: pantryRise .8s ease; }
 #pantry-hero .eyebrow { color: GOLD; letter-spacing: .28em; font-size: .78rem;
@@ -449,7 +449,7 @@ HERO_ALT = ("Pantry: The Cookbook. Delicious, practical recipes that are: "
 
 
 def cookbook_html() -> str:
-    """The "Pantry: The Cookbook" cover (Home, beside the four promises)."""
+    """The "Pantry: The Cookbook" cover (Saved tab, beside the plans)."""
     import html
 
     cover = photo_url("hero_cookbook")
@@ -757,16 +757,10 @@ def _home_tab(app, app_state):
              "list up to date."),
         )
         with gr.Row(equal_height=True):
-            with gr.Column(scale=1, min_width=320):
-                gr.HTML(cookbook_html())
-            with gr.Column(scale=1, min_width=320):
-                for pair in (promises[:2], promises[2:]):  # 2 x 2 cards
-                    with gr.Row(equal_height=True):
-                        for title, text in pair:
-                            with gr.Column(elem_classes=["pantry-card",
-                                                         "pk-promise"],
-                                           min_width=160):
-                                gr.Markdown(f"**{title}**\n\n{text}")
+            for title, text in promises:
+                with gr.Column(elem_classes=["pantry-card", "pk-promise"],
+                               min_width=200):
+                    gr.Markdown(f"**{title}**\n\n{text}")
         app.load(lambda: kitchen_snapshot(app_state.db), None, [snapshot])
     return buttons
 
@@ -1780,12 +1774,22 @@ def _saved_tab(app, app_state):
     with gr.Tab(TABS[6], id="saved") as saved_tab:
         banner("saved", "Saved", "Your Saved Plans",
                "Every meal plan you make is kept here, even after a restart.")
-        plans_drop = gr.Dropdown(label="Saved Plans",
-                                 choices=_plan_choices(app_state.db),
-                                 **LIVE_CHOICES)
-        with gr.Row():
-            view_btn = gr.Button("👀 View Plan", variant="primary", size="sm")
-            delete_btn = gr.Button("🗑️ Delete Plan", variant="stop", size="sm")
+        with gr.Row(equal_height=True):
+            with gr.Column(scale=2, min_width=280):
+                gr.HTML(cookbook_html())
+            with gr.Column(scale=3, min_width=320,
+                           elem_classes=["pantry-card"]):
+                section("📖 Your Cookbook")
+                intro("Every plan you've made, with its recipes and the "
+                      "verification snapshot from when it was saved.")
+                plans_drop = gr.Dropdown(label="Saved Plans",
+                                         choices=_plan_choices(app_state.db),
+                                         **LIVE_CHOICES)
+                with gr.Row():
+                    view_btn = gr.Button("👀 View Plan", variant="primary",
+                                         size="sm")
+                    delete_btn = gr.Button("🗑️ Delete Plan", variant="stop",
+                                           size="sm")
         saved_md = gr.Markdown("_No plan selected._")
         saved_status = gr.Markdown("")
 

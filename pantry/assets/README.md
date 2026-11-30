@@ -8,8 +8,8 @@ file (same name) and restart the app. The focal point of each photo is set in
 
 | File | Tab | Photo (supplied by Jack Collins, 2026-11-30) |
 |------|-----|-----------------------------------------------|
-| `home.jpg` | 🏠 Home (big hero) | dark kitchen, stone wall, pendant lights |
-| `hero_cookbook.jpg` | 🏠 Home, beside "How Pantry Keeps It Honest" | "Pantry: The Cookbook" cover (AI-generated with ChatGPT) |
+| `home.jpg` | 🏠 Home (big hero) | food collage (vegetables, salmon, breakfast plates) |
+| `hero_cookbook.jpg` | 📚 Saved, beside the plan picker | "Pantry: The Cookbook" cover (AI-generated with ChatGPT) |
 | `inventory.jpg` | 🧺 Inventory | crop of the dark kitchen: fruit bowl on the island |
 | `cook.jpg` | 🍳 Cook Now | crop of the mezze board |
 | `reverse.jpg` | 📸 Reverse Engineer | feast table (charcuterie, figs, drinks) |
