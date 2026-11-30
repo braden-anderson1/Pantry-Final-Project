@@ -75,12 +75,19 @@ docs/BUILD_LOG.md.
 
 ## Images
 
-- `pantry/assets/kitchen.jpg` (hero banner: dark kitchen with a wood
-  island) and `pantry/assets/board.jpg` (Cook Now banner: mezze board)
-  were supplied by Jack Collins on 2026-11-30 for the UI redesign.
-  **Before submission, record their original source and confirm the
-  license allows use here.** Resized/compressed only; embedded in the
-  page CSS so they work offline.
+Tab banner photos live in `pantry/assets/` (see `pantry/assets/README.md`
+for which file goes with which tab). A tab whose photo is missing shows a
+gold gradient instead.
+
+- `home.jpg` (Home hero: dark kitchen with a wood island) and `cook.jpg`
+  (Cook Now: mezze board) were supplied by Jack Collins on 2026-11-30 from
+  **Adobe Stock** (free collection, per Jack). **Before submission, record
+  each photo's Adobe Stock ID/URL here and confirm it was downloaded with a
+  license (no watermark).**
+- More Adobe Stock photos were chosen for the other tabs; the copies shared
+  so far are watermarked previews, which can't be used in the finished app.
+  Add the licensed, watermark-free downloads with the file names in
+  `pantry/assets/README.md`.
 - Heading font: Playfair Display (SIL Open Font License), loaded from
   Google Fonts; falls back to Didot/Georgia offline.
 

@@ -32,7 +32,7 @@ class TestAppStructure:
         from pantry.clients import build_clients
         clients = build_clients(settings, cache_path=":memory:")
         app = build_ui(clients=clients, db=db)
-        assert len(tab_labels(app)) == 7
+        assert len(tab_labels(app)) == 8  # Home + 7 feature tabs
 
     def test_targets_tab_sets_daily_values(self, db):
         # daily targets must land in a MacroTarget object usable by verify

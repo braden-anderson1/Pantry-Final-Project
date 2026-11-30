@@ -35,20 +35,20 @@ CU_LIGHT_GRAY = "#A2A4A3"
 ASSETS = __import__("pathlib").Path(__file__).resolve().parent / "assets"
 
 
-def _image_url(filename: str) -> str:
-    """Photo as an inline data URL, so it works offline and needs no static
-    file serving. Missing file -> "" (the page just has no photo)."""
-    import base64
+# Gradio serves files from this folder only (anything else returns 403).
+gr.set_static_paths([ASSETS])
 
-    path = ASSETS / filename
+
+def photo_url(key: str) -> str:
+    """URL of a tab's photo (pantry/assets/<key>.jpg), or "" when the file is
+    missing: the banner then shows a dark gold gradient instead. Served as a
+    normal image file (cached by the browser), not inlined into the page."""
+    from urllib.parse import quote
+
+    path = ASSETS / f"{key}.jpg"
     if not path.exists():
         return ""
-    data = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f"data:image/jpeg;base64,{data}"
-
-
-KITCHEN_IMG = _image_url("kitchen.jpg")  # hero banner
-BOARD_IMG = _image_url("board.jpg")      # Cook Now banner
+    return "/gradio_api/file=" + quote(str(path))
 
 THEME = gr.themes.Base(
     # first entry must be a Font object: launch() compares this theme with
@@ -103,8 +103,8 @@ body, .gradio-container { background:
 #pantry-hero { position: relative; border-radius: 24px; overflow: hidden;
   min-height: 250px; padding: 44px 48px; display: flex; flex-direction: column;
   justify-content: flex-end; color: #fff;
-  background: linear-gradient(100deg, rgba(0,0,0,0.86) 0%, rgba(0,0,0,0.62) 45%,
-      rgba(0,0,0,0.20) 100%), url('KITCHEN') center 35% / cover no-repeat, #111;
+  background-color: #111; background-position: center 35%;
+  background-size: cover; background-repeat: no-repeat;
   box-shadow: 0 24px 60px rgba(0,0,0,0.25); animation: pantryRise .8s ease; }
 #pantry-hero .eyebrow { color: GOLD; letter-spacing: .28em; font-size: .78rem;
   font-weight: 700; text-transform: uppercase; margin: 0 0 8px; }
@@ -118,12 +118,29 @@ body, .gradio-container { background:
   border: 1px solid rgba(207,184,124,0.55); border-radius: 999px;
   padding: 6px 14px; font-size: .85rem; backdrop-filter: blur(6px); }
 
-/* Cook Now banner (the food board photo) */
+/* per-tab photo banner (photo set inline; gradient when no photo) */
 .pantry-banner-photo { border-radius: 20px; overflow: hidden; min-height: 150px;
   padding: 30px 34px; display: flex; flex-direction: column; justify-content: center;
-  background: linear-gradient(90deg, rgba(0,0,0,0.80) 0%, rgba(0,0,0,0.45) 55%,
-      rgba(0,0,0,0.05) 100%), url('BOARD') center 55% / cover no-repeat, #222;
-  color: #fff; animation: pantryRise .6s ease; }
+  background-color: #1a1814; background-position: center 55%;
+  background-size: cover; background-repeat: no-repeat;
+  color: #fff; animation: pantryRise .6s ease;
+  box-shadow: 0 16px 40px rgba(0,0,0,0.16); }
+.pantry-banner-photo.no-photo { background-image:
+  radial-gradient(600px 220px at 90% 10%, rgba(207,184,124,0.35), transparent 60%),
+  linear-gradient(120deg, #0f0e0c 0%, #26221a 55%, #4a3f25 100%) !important; }
+.pantry-banner-photo .eyebrow { color: GOLD; letter-spacing: .24em;
+  font-size: .72rem; font-weight: 700; text-transform: uppercase; margin: 0 0 6px; }
+
+/* slim wordmark above the tabs */
+#pantry-brand { display: flex; align-items: baseline; gap: 14px; padding: 2px 6px; }
+#pantry-brand .mark { font-family: SERIF; font-size: 1.7rem; font-weight: 700;
+  color: #111; }
+#pantry-brand .mark span { color: GOLD; font-style: italic; }
+#pantry-brand .tag { color: DARKGRAY; font-size: .9rem; }
+
+/* home quick-start cards */
+.pantry-start { min-height: 150px; }
+.pantry-start h3 { font-family: SERIF; margin: 0 0 4px; }
 .pantry-banner-photo h2 { font-family: SERIF; color: #fff; margin: 0;
   font-size: 2rem; }
 .pantry-banner-photo p { color: #EDEAE3; margin: 6px 0 0; }
@@ -181,36 +198,57 @@ footer { display: none !important; }
   #pantry-hero { padding: 28px 24px; min-height: 200px; }
   #pantry-hero h1 { font-size: 2.4rem; } }
 """
-# placeholders first, photos LAST: image data could contain "GOLD" etc.
 CSS = (CSS.replace("SERIF", SERIF).replace("DARKGRAY", CU_DARK_GRAY)
-       .replace("GOLD", CU_GOLD)
-       .replace("url('KITCHEN')", f"url('{KITCHEN_IMG}')")
-       .replace("url('BOARD')", f"url('{BOARD_IMG}')"))
+       .replace("GOLD", CU_GOLD))
 # Playfair Display (free, Google Fonts) for headings; falls back to Didot /
 # Georgia offline.
 HEAD = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
         '<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:'
         'ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">')
 
-HEADER_HTML = (
-    '<div id="pantry-hero">'
-    '<p class="eyebrow">Your kitchen, verified</p>'
-    "<h1>Pantry<span>.</span></h1>"
-    '<p class="tag">Cook beautifully from what you already have. Every '
-    "recipe is checked against your kitchen, real USDA nutrition and real "
-    "store prices.</p>"
-    '<div class="pills"><span class="pill">✅ Verified Recipes</span>'
-    '<span class="pill">🥦 USDA Nutrition</span>'
-    '<span class="pill">🛒 Real Kroger Prices</span>'
-    '<span class="pill">♻️ Less Food Waste</span></div>'
-    "</div>"
-)
+_OVERLAY = ("linear-gradient(100deg, rgba(0,0,0,0.86) 0%, "
+            "rgba(0,0,0,0.60) 45%, rgba(0,0,0,0.18) 100%)")
+_BANNER_OVERLAY = ("linear-gradient(90deg, rgba(0,0,0,0.82) 0%, "
+                   "rgba(0,0,0,0.48) 55%, rgba(0,0,0,0.08) 100%)")
 
-COOK_BANNER_HTML = (
-    '<div class="pantry-banner-photo">'
-    "<h2>What Are You Craving Tonight?</h2>"
-    "<p>Pick a craving and a mood. Pantry builds it from what's in your "
-    "kitchen, then checks every number.</p></div>"
+
+def _bg(url: str, overlay: str) -> str:
+    return f"background-image: {overlay}, url('{url}');" if url else ""
+
+
+def hero_html() -> str:
+    """The big Pantry hero (Home tab only)."""
+    return (
+        f'<div id="pantry-hero" style="{_bg(photo_url("home"), _OVERLAY)}">'
+        '<p class="eyebrow">Welcome home</p>'
+        "<h1>Pantry<span>.</span></h1>"
+        '<p class="tag">Cook beautifully from what you already have. Every '
+        "recipe is checked against your kitchen, real USDA nutrition and real "
+        "store prices.</p>"
+        '<div class="pills"><span class="pill">✅ Verified Recipes</span>'
+        '<span class="pill">🥦 USDA Nutrition</span>'
+        '<span class="pill">🛒 Real Kroger Prices</span>'
+        '<span class="pill">♻️ Less Food Waste</span></div>'
+        "</div>"
+    )
+
+
+def banner(key: str, eyebrow: str, title: str, text: str) -> None:
+    """A tab's photo banner; a gold gradient when its photo is missing."""
+    import html
+
+    url = photo_url(key)
+    cls = "pantry-banner-photo" + ("" if url else " no-photo")
+    gr.HTML(
+        f'<div class="{cls}" style="{_bg(url, _BANNER_OVERLAY)}">'
+        f'<p class="eyebrow">{html.escape(eyebrow)}</p>'
+        f"<h2>{html.escape(title)}</h2><p>{html.escape(text)}</p></div>"
+    )
+
+
+BRAND_HTML = (
+    '<div id="pantry-brand"><span class="mark">Pantry<span>.</span></span>'
+    '<span class="tag">Your kitchen, verified</span></div>'
 )
 
 
@@ -231,13 +269,14 @@ INVENTORY_HEADERS = ["ID", "Name", "Quantity", "Unit", "Days Left", "Storage", "
 _HEADER_TO_KEY = {h: k for h, k in zip(INVENTORY_HEADERS, INVENTORY_COLUMNS)}
 
 TABS = [
+    "🏠 Home",
     "🧺 Inventory",
     "🍳 Cook Now",
     "📸 Reverse Engineer",
-    "🗓️ Meal Plan & Groceries",
+    "🗓️ Meal Plan",
     "🎯 Targets & Budget",
     "📚 Saved",
-    "⚙️ Settings & Help",
+    "⚙️ Help",
 ]
 
 VISION_UNAVAILABLE = (
@@ -325,12 +364,70 @@ def inventory_df(items: list[dict]) -> pd.DataFrame:
     return df.rename(columns=dict(zip(INVENTORY_COLUMNS, INVENTORY_HEADERS)))
 
 
+# -- Home tab ------------------------------------------------------------------
+
+def kitchen_snapshot(db) -> str:
+    """One line about the user's kitchen for the Home tab."""
+    items = db.list_items()
+    if not items:
+        return ("🧺 **Your kitchen is empty.** Start by stocking it: snap a "
+                "photo or type in what you have.")
+    soon = sorted((i for i in items if i.get("days_left") is not None
+                   and i["days_left"] <= 2), key=lambda i: i["days_left"])
+    line = f"🧺 **{len(items)} item(s) in your kitchen.**"
+    if soon:
+        names = ", ".join(i["name"] for i in soon[:3])
+        more = f" and {len(soon) - 3} more" if len(soon) > 3 else ""
+        line += (f" ⏳ Use soon: {names}{more}. Tick **♻️ Use What Spoils "
+                 "First** in Cook Now.")
+    return line
+
+
+def _home_tab(app, app_state):
+    """Big hero + quick-start cards. Returns the buttons and the tab id each
+    one opens (wired up once the Tabs container exists)."""
+    with gr.Tab(TABS[0], id="home"):
+        gr.HTML(hero_html())
+        snapshot = gr.Markdown("", elem_classes=["pantry-banner"])
+        cards = [
+            ("🧺 Stock Your Kitchen", "Snap your fridge or type in what you "
+             "have. Pantry only cooks with what you save.",
+             "Go to Inventory →", "inventory"),
+            ("🍳 Cook Tonight", "A verified recipe from what you have, built "
+             "around tonight's craving.", "Make a Recipe →", "cook"),
+            ("🗓️ Plan the Week", "Up to 7 days of meals and one tidy "
+             "shopping list, grouped by aisle.", "Plan My Week →", "plan"),
+        ]
+        buttons = []
+        with gr.Row(equal_height=True):
+            for title, text, label, target in cards:
+                with gr.Column(elem_classes=["pantry-card", "pantry-start"]):
+                    section(title)
+                    intro(text)
+                    buttons.append((gr.Button(label, variant="primary"), target))
+        section("✨ How Pantry Keeps It Honest")
+        with gr.Row(equal_height=True):
+            for title, text in (
+                ("✅ Only What You Have", "Every ingredient and amount is "
+                 "checked against your kitchen before a recipe is verified."),
+                ("🥦 Real Nutrition", "Calories and macros come from USDA "
+                 "FoodData Central and Python math, never the AI's guess."),
+                ("🛒 Real Prices", "Costs come from your nearest Kroger store, "
+                 "and cheaper swaps are re-checked."),
+            ):
+                with gr.Column(elem_classes=["pantry-card"]):
+                    gr.Markdown(f"**{title}**\n\n{text}")
+        app.load(lambda: kitchen_snapshot(app_state.db), None, [snapshot])
+    return buttons
+
+
 # -- Inventory tab -----------------------------------------------------------
 
 def _inventory_tab(app, app_state) -> None:
-    with gr.Tab(TABS[0]):
-        intro("Tell Pantry what's in your kitchen. Snap a photo or type it "
-              "in, check the list, then save it.")
+    with gr.Tab(TABS[1], id="inventory"):
+        banner("inventory", "Inventory", "Stock Your Kitchen",
+               "Snap a photo or type it in, check the list, then save it. "
+               "Everything else starts here.")
         with gr.Row(equal_height=True):
             with gr.Column(elem_classes=["pantry-card"]):
                 section("📸 Snap Your Fridge")
@@ -514,8 +611,10 @@ def format_report_markdown(report) -> str:
 # -- Cook Now tab ------------------------------------------------------------
 
 def _cook_tab(app, app_state) -> None:
-    with gr.Tab(TABS[1]):
-        gr.HTML(COOK_BANNER_HTML)
+    with gr.Tab(TABS[2], id="cook"):
+        banner("cook", "Cook Now", "What Are You Craving Tonight?",
+               "Pick a craving and a mood. Pantry builds it from what's in "
+               "your kitchen, then checks every number.")
         with gr.Column(elem_classes=["pantry-card"]):
             section("🍽️ Your Cravings")
             with gr.Row():
@@ -757,10 +856,10 @@ def _reverse_tab(app, app_state) -> None:
     from pantry.reverse import reverse_engineer, to_buy_list
     from pantry.scan import image_to_data_url
 
-    with gr.Tab(TABS[2]):
-        section("📸 Recreate a Restaurant Dish")
-        intro("Loved a restaurant dish? Upload a photo and get a home version, "
-              "plus what you already have and what to buy.")
+    with gr.Tab(TABS[3], id="reverse"):
+        banner("reverse", "Reverse Engineer", "Recreate a Restaurant Dish",
+               "Loved a dish? Upload a photo and get a home version, plus "
+               "what you already have and what to buy.")
         with gr.Row():
             with gr.Column(scale=2):
                 upload = gr.File(label="Dish Photo (JPG or PNG)",
@@ -844,9 +943,9 @@ def _targets_tab(app, app_state) -> None:
                 stored.tolerance_pct)
 
     initial_targets = refresh_target_controls()
-    with gr.Tab(TABS[4]):
-        section("🎯 Goals & Budget")
-        intro("Optional. Set these and every recipe is held to them.")
+    with gr.Tab(TABS[5], id="targets"):
+        banner("targets", "Targets & Budget", "Your Goals & Budget",
+               "Optional. Set these and every recipe is held to them.")
         with gr.Column(elem_classes=["pantry-card"]):
             section("🎯 Nutrition Goals")
             intro("Recipes that miss these (per serving, within the "
@@ -947,10 +1046,10 @@ def _plan_tab(app, app_state):
     from pantry.cook import generate_recipe
     from pantry.grocery import build_shopping_list
 
-    with gr.Tab(TABS[3]):
-        section("🗓️ Plan Your Week")
-        intro("One meal a day for up to a week, then a single shopping list "
-              "without the things you already have, grouped by aisle.")
+    with gr.Tab(TABS[4], id="plan"):
+        banner("plan", "Meal Plan & Shopping List", "Plan Your Week",
+               "One meal a day for up to a week, then a single shopping list "
+               "without the things you already have, grouped by aisle.")
         with gr.Column(elem_classes=["pantry-card"]):
             with gr.Row():
                 days = gr.Slider(minimum=1, maximum=7, step=1, value=3,
@@ -998,21 +1097,38 @@ def _plan_tab(app, app_state):
                         "Inventory tab first.", "_No plan yet._", [])
             entries = []
             failure = None
+            def _title(r):
+                return " ".join(str(r.get("title", "")).lower().split())
+
             for i in range(int(days_n)):
                 try:
-                    recipe, reports = generate_recipe(
-                        app_state.clients, app_state.db,
-                        heat=int(heat or 0), use_soon=bool(soon),
-                        macro_targets=app_state.db.get_targets() or None,
-                        budget=app_state.db.get_budget(),
-                        # different meal each day
-                        avoid_titles=[e["recipe"].get("title", "")
-                                      for e in entries],
-                        allow_to_buy=bool(allow_buy),
-                        preferences={"protein": protein, "carb": carb,
-                                     "flavor": flavor, "max_minutes": minutes,
-                                     "servings": servings},
-                    )
+                    # Different meal each day. The model can ignore "make
+                    # something different" (live: the same skillet twice),
+                    # so a repeated title is regenerated, up to 2 more times,
+                    # with the earlier dishes' ingredients named.
+                    for _ in range(3):
+                        avoid = []
+                        for e in entries:
+                            made = ", ".join(
+                                str(x.get("name", "")) for x in
+                                e["recipe"].get("ingredients", [])[:4])
+                            avoid.append(e["recipe"].get("title", "")
+                                         + (f" (made with {made})" if made else ""))
+                        recipe, reports = generate_recipe(
+                            app_state.clients, app_state.db,
+                            heat=int(heat or 0), use_soon=bool(soon),
+                            macro_targets=app_state.db.get_targets() or None,
+                            budget=app_state.db.get_budget(),
+                            avoid_titles=avoid,
+                            allow_to_buy=bool(allow_buy),
+                            preferences={"protein": protein, "carb": carb,
+                                         "flavor": flavor,
+                                         "max_minutes": minutes,
+                                         "servings": servings},
+                        )
+                        if _title(recipe) not in {_title(e["recipe"])
+                                                  for e in entries}:
+                            break
                 except Exception as exc:  # keep the days already generated
                     failure = friendly_error(f"generate day {i + 1}", exc)
                     break
@@ -1060,11 +1176,12 @@ def _plan_tab(app, app_state):
                 embeddings=getattr(clients, "embeddings", None) if clients else None,
                 qwen=getattr(clients, "qwen", None) if clients else None,
             )
+            n_buy, n_check = len(result["to_buy"]), len(result["check"])
             header = (
-                f"**Shopping list** — {len(result['kept'])} line(s) after "
-                f"merging {len(result['needs'])} ingredient needs and "
-                f"subtracting your inventory "
-                f"({len(result['needs']) - len(result['kept'])} fully covered)."
+                f"**🛒 Shopping List** — {n_buy} to buy"
+                + (f", {n_check} to check at home" if n_check else "")
+                + f" ({len(result['needs']) - len(result['kept'])} of "
+                f"{len(result['needs'])} ingredients already covered)."
             )
             return header + "\n" + "\n".join(result["list"])
 
@@ -1083,9 +1200,9 @@ def _plan_tab(app, app_state):
 # -- Saved tab ----------------------------------------------------------------
 
 def _saved_tab(app, app_state):
-    with gr.Tab(TABS[5]) as saved_tab:
-        section("📚 Your Saved Plans")
-        intro("Every meal plan you make is saved here, even after a restart.")
+    with gr.Tab(TABS[6], id="saved") as saved_tab:
+        banner("saved", "Saved", "Your Saved Plans",
+               "Every meal plan you make is kept here, even after a restart.")
         plans_drop = gr.Dropdown(label="Saved Plans", choices=_plan_choices(app_state.db))
         with gr.Row():
             view_btn = gr.Button("👀 View Plan", variant="primary", size="sm")
@@ -1094,6 +1211,8 @@ def _saved_tab(app, app_state):
         saved_status = gr.Markdown("")
 
         def do_view(name):
+            if not name:
+                return "_Pick a plan first._"
             plan = _find_plan(app_state.db, name)
             if not plan:
                 return "_Plan not found._"
@@ -1120,6 +1239,8 @@ def _saved_tab(app, app_state):
             return "\n".join(parts)
 
         def do_delete(name):
+            if not name:
+                return gr.update(), "Pick a plan first."
             plan = _find_plan(app_state.db, name)
             if plan:
                 app_state.db.delete_plan(plan["id"])
@@ -1154,7 +1275,9 @@ def _find_plan(db, label: str):
 # -- Settings/Help tab ---------------------------------------------------------
 
 def _settings_tab(app, app_state) -> None:
-    with gr.Tab(TABS[6]):
+    with gr.Tab(TABS[7], id="settings"):
+        banner("settings", "Help", "How Pantry Is Set Up",
+               "Which services are connected, and a quick guide to every tab.")
         section("⚙️ Service Status")
         intro("Keys are read from `.env` only and are never shown here, just "
               "whether each service is set up.")
@@ -1242,7 +1365,7 @@ def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
     if clients is not None and saved_zip:
         clients.kroger.zip_code = saved_zip
     with gr.Blocks(title=title) as app:
-        gr.HTML(HEADER_HTML)
+        gr.HTML(BRAND_HTML)
         if clients is None:
             gr.Markdown(
                 "⚠️ **Class services unavailable** (class-endpoints.txt is "
@@ -1257,9 +1380,10 @@ def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
                     "⚠️ **Running with reduced checks:** "
                     + "; ".join(missing)
                     + ". Recipes still work but stay **UNVERIFIED**. "
-                    "See ⚙️ Settings & Help.",
+                    "See ⚙️ Help.",
                     elem_classes=["pantry-banner"])
-        with gr.Tabs():
+        with gr.Tabs(selected="home") as tabs:
+            home_buttons = _home_tab(app, app_state)
             _inventory_tab(app, app_state)
             _cook_tab(app, app_state)
             _reverse_tab(app, app_state)
@@ -1268,5 +1392,9 @@ def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
             refresh_plans, plans_drop = _saved_tab(app, app_state)
             _settings_tab(app, app_state)
         plan_event.then(refresh_plans, None, [plans_drop])
+        for button, target in home_buttons:
+            button.click(lambda t=target: gr.Tabs(selected=t), None, [tabs],
+                         # land at the top of the new tab, not mid-page
+                         js="() => window.scrollTo({top: 0, behavior: 'smooth'})")
     app._pantry_state = app_state  # pragma: no cover (convenience handle)
     return app

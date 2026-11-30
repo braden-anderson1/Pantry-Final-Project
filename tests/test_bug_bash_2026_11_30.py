@@ -295,3 +295,57 @@ def test_unmet_craving_is_reported():
     recipe = _recipe(("Jimmy Dean sausage patties", 100), ("eggs", 50))
     assert unmet_cravings(recipe, {"protein": "Shrimp", "carb": "Any"}) == ["Shrimp"]
     assert unmet_cravings(recipe, {"protein": "Eggs", "carb": "Any"}) == []
+
+
+# -- Home tab and per-tab photos --------------------------------------------------
+
+def test_kitchen_snapshot(db):
+    from pantry.ui import kitchen_snapshot
+    assert "empty" in kitchen_snapshot(db)
+    db.add_items([{"name": "spinach", "days_left": 1},
+                  {"name": "rice", "days_left": None}])
+    text = kitchen_snapshot(db)
+    assert "2 item(s)" in text and "Use soon: spinach" in text
+
+
+def test_missing_tab_photo_falls_back_to_gradient(monkeypatch, tmp_path):
+    import pantry.ui as ui
+    monkeypatch.setattr(ui, "ASSETS", tmp_path)
+    assert ui.photo_url("plan") == ""
+    (tmp_path / "plan.jpg").write_bytes(b"jpg")
+    assert ui.photo_url("plan").startswith("/gradio_api/file=")
+
+
+def test_home_buttons_open_their_tabs(db):
+    from pantry.ui import TABS, build_ui
+    app = build_ui(None, db)
+    assert TABS[0] == "🏠 Home"
+    opened = []
+    for fn in app.fns.values():
+        if fn.name == "<lambda>" and not fn.inputs and len(fn.outputs) == 1 \
+                and type(fn.outputs[0]).__name__ == "Tabs":
+            opened.append(fn.fn().selected)
+    assert sorted(opened) == ["cook", "inventory", "plan"]
+
+
+def test_meal_plan_regenerates_a_repeated_dish(db, monkeypatch):
+    # live: a 2-day plan was "Sweet Cream Cheese & Egg Skillet" twice
+    from pantry.ui import build_ui
+    from pantry.verify import CheckResult, VerifyReport
+    db.add_items([{"name": "eggs", "quantity": 6, "unit": "each"}])
+    ok = VerifyReport(True, {k: CheckResult("ok") for k in
+                             ("inventory", "macros", "price")}, [], 1, {}, 1.0, [])
+    titles = iter(["Egg Skillet", "egg  skillet", "Egg Fried Rice"])
+    seen = []
+
+    def gen(clients, database, **kw):
+        seen.append(kw["avoid_titles"])
+        return {"title": next(titles), "servings": 1, "instructions": [],
+                "ingredients": [{"name": "eggs", "quantity_g": 100}]}, [ok]
+
+    monkeypatch.setattr("pantry.cook.generate_recipe", gen)
+    app = build_ui(SimpleNamespace(kroger=None, qwen=None), db)
+    fn = next(f for f in app.fns.values() if f.name == "do_plan").fn
+    _, _, entries = fn(2, 0, False, True)
+    assert [e["recipe"]["title"] for e in entries] == ["Egg Skillet", "Egg Fried Rice"]
+    assert seen[-1] == ["Egg Skillet (made with eggs)"]

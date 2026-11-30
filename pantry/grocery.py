@@ -193,8 +193,14 @@ def subtract_inventory(needs: dict, inventory_items: list[dict],
     Returns (kept_needs, covered_keys). Only positive, finite, convertible
     stock counts toward coverage; duplicate and alias rows are summed.
     Unusable stock keeps the FULL need with covered_by=None.
+
+    Stock whose amount can't be converted ("1 block", "2 tubs", no
+    quantity) is NOT treated as zero: the line is kept with
+    ``on_hand="1 block"`` so the list says "you have some, check it"
+    instead of telling you to buy something you own.
     """
     inventory_grams: dict[str, float] = {}
+    on_hand: dict[str, list[str]] = {}
     for item in inventory_items:
         name = item["name"]
         key = canonical_of(name) or normalize_name(name)
@@ -202,6 +208,21 @@ def subtract_inventory(needs: dict, inventory_items: list[dict],
         grams = to_grams(name, item.get("quantity"), item.get("unit"))
         if grams is not None and math.isfinite(grams) and grams > 0:
             inventory_grams[key] += grams
+        elif grams is None:
+            # a real amount in a unit we can't convert ("1 block"), or no
+            # amount at all: you have SOME. Bad numbers (negative, NaN,
+            # "unknown") stay unusable stock, as before.
+            qty = item.get("quantity")
+            if qty in (None, ""):
+                on_hand.setdefault(key, []).append("some")
+            else:
+                try:
+                    value = float(qty)
+                except (TypeError, ValueError):
+                    value = None
+                if value is not None and math.isfinite(value) and value > 0:
+                    on_hand.setdefault(key, []).append(
+                        f"{value:g} {item.get('unit') or ''}".strip())
     keys = list(needs)
     results = match_all(keys, list(inventory_grams), staples,
                         embeddings=embeddings)
@@ -219,6 +240,8 @@ def subtract_inventory(needs: dict, inventory_items: list[dict],
         if grams <= 0:
             kept[key] = {"grams": need["grams"], "names": need["names"],
                          "covered_by": None}
+            if result.matched_name in on_hand:
+                kept[key]["on_hand"] = ", ".join(on_hand[result.matched_name])
             continue
         covered.add(key)
         remaining = need["grams"] - grams
@@ -251,11 +274,13 @@ def build_shopping_list(
             f"ingredient '{key}' was dropped from the shopping list"
         )
 
-    placed = {key: section_for(key) for key in kept}
+    to_buy = {k: n for k, n in kept.items() if not n.get("on_hand")}
+    check = {k: n for k, n in kept.items() if n.get("on_hand")}
+    placed = {key: section_for(key) for key in to_buy}
     unplaced = [k for k, sec in placed.items() if sec == "other"]
     placed.update(llm_sections(unplaced, qwen))
     sections: dict[str, list] = {}
-    for key, need in kept.items():
+    for key, need in to_buy.items():
         sections.setdefault(placed[key], []).append(need)
 
     lines = []
@@ -277,7 +302,14 @@ def build_shopping_list(
                 if need.get("covered_by") else ""
             )
             lines.append(f"- {label} — {grams:.0f} g{hint}{extra}")
+    if check:
+        lines.append("\n**🏠 Check at Home** (you have some; amount unknown)")
+        for need in sorted(check.values(), key=lambda n: sorted(n["names"])[0]):
+            lines.append(f"- {sorted(need['names'])[0]} — need "
+                         f"{need['grams']:.0f} g; you have {need['on_hand']}")
     return {
+        "to_buy": to_buy,
+        "check": check,
         "needs": needs,
         "kept": kept,
         "covered": covered,

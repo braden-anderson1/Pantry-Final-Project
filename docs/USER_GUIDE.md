@@ -18,7 +18,10 @@ home screen with seven tabs across the top.
 
 ## 1. Add your food (Inventory tab)
 
-1. Click **Inventory**.
+Pantry opens on **🏠 Home**: a snapshot of your kitchen (and what to use
+soon) plus buttons that jump to Inventory, Cook Now and Meal Plan.
+
+1. Click **🧺 Inventory** (or **Go to Inventory →** on Home).
 2. Upload one or more photos of your fridge, freezer, and pantry shelves
    (drag & drop works).
 3. Click **📸 Scan Photos**. Pantry's vision model reads the photos and fills
@@ -88,7 +91,7 @@ targets with a tolerance (say, protein 30 g ± 10%). Recipes that can't meet
 the targets come back UNVERIFIED with the exact numbers, instead of being
 faked to fit.
 
-## 5. A week of meals and one shopping list (Meal Plan & Groceries)
+## 5. A week of meals and one shopping list (🗓️ Meal Plan)
 
 1. Choose how many days of meals (1–7).
 2. **🗓️ Plan My Meals** — one verified recipe per day, saved to your

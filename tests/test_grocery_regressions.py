@@ -6,9 +6,24 @@ import pytest
 from pantry.grocery import build_shopping_list, subtract_inventory
 
 
+@pytest.mark.parametrize("quantity,unit,on_hand", [
+    (1, "bag", "1 bag"),
+    (2, "tubs", "2 tubs"),
+    (None, "g", "some"),
+])
+def test_owned_stock_with_unknown_amount_is_checked_not_bought(quantity, unit, on_hand):
+    # Bug bash 2026-11-30: owning "1 block" of cream cheese put 45 g of it on
+    # the list to BUY; unknown amounts now go under "Check at Home".
+    recipes = [{"ingredients": [{"name": "rice", "quantity_g": 100}]}]
+    result = build_shopping_list(recipes, [{"name": "rice", "quantity": quantity,
+                                            "unit": unit}], [])
+    assert result["kept"]["rice"]["on_hand"] == on_hand
+    assert "rice" in result["check"] and "rice" not in result["to_buy"]
+    assert any(f"rice — need 100 g; you have {on_hand}" in line
+               for line in result["list"])
+
+
 @pytest.mark.parametrize("quantity,unit", [
-    (1, "bag"),
-    (None, "g"),
     (0, "g"),
     (-10, "g"),
     ("unknown", "g"),
