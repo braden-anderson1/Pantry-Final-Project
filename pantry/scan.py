@@ -177,6 +177,25 @@ def scan_images(clients, image_paths, max_side: int = 1024) -> list[dict]:
     return results
 
 
+def scan_by_storage(clients, photos_by_storage: dict, max_side: int = 1024
+                    ) -> list[dict]:
+    """Scan fridge / freezer / pantry photos separately.
+
+    ``photos_by_storage`` maps "fridge" / "freezer" / "pantry" to a list of
+    image paths. Every item found in a group gets that storage: the user told
+    us where the photo was taken, which beats the model's guess.
+    """
+    results = []
+    for storage, paths in photos_by_storage.items():
+        if not paths:
+            continue
+        for candidate in scan_images(clients, list(paths), max_side=max_side):
+            if storage in STORAGE_VALUES:
+                candidate["storage"] = storage
+            results.append(candidate)
+    return results
+
+
 def confirm_rows(rows: list[dict], db, source: str = "scan") -> tuple[int, int]:
     """Save user-confirmed rows to the inventory DB.
 

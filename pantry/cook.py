@@ -104,6 +104,42 @@ CRAVING_WORDS = {
 }
 
 
+def _mentions(word: str, text: str) -> bool:
+    """Whole-word match that allows plurals: "egg" matches "eggs" but not
+    "eggplant"; "ham" doesn't match "hamburger buns"."""
+    import re
+    return re.search(rf"\b{re.escape(word)}(e?s)?\b", text) is not None
+
+
+def cravings_in_kitchen(item_names: list[str], options: list[str]) -> list[str]:
+    """Which craving options (e.g. "Beef", "Rice") the kitchen can satisfy."""
+    text = " | ".join(str(n).lower() for n in item_names)
+    return [o for o in options
+            if any(_mentions(w, text) for w in CRAVING_WORDS.get(o, []))]
+
+
+def craving_choices(item_names: list[str], options: list[str], *,
+                    allow_to_buy: bool) -> list[tuple[str, str]]:
+    """Dropdown (label, value) pairs for a craving picker.
+
+    Cook Now (inventory only): just "Any", what you have (✅) and "No Carbs",
+    so nobody picks something the kitchen can't make. Meal plans can buy a
+    few things: everything is listed, ✅ for what you have, 🛒 for the rest.
+    """
+    have = set(cravings_in_kitchen(item_names, options))
+    out = [("Any", "Any")]
+    for option in options:
+        if option in ("Any", "No Carbs"):
+            continue
+        if option in have:
+            out.append((f"✅ {option} (in your kitchen)", option))
+        elif allow_to_buy:
+            out.append((f"🛒 {option} (to buy)", option))
+    if "No Carbs" in options:
+        out.append(("No Carbs", "No Carbs"))
+    return out
+
+
 def unmet_cravings(recipe: dict, preferences: dict | None) -> list[str]:
     """Cravings (e.g. "Shrimp") that no recipe ingredient satisfies, so the
     UI can say "no shrimp in your kitchen" instead of silently ignoring it."""
@@ -114,7 +150,7 @@ def unmet_cravings(recipe: dict, preferences: dict | None) -> list[str]:
     for key in ("protein", "carb"):
         want = str(prefs.get(key) or "")
         words = CRAVING_WORDS.get(want)
-        if words and not any(w in names for w in words):
+        if words and not any(_mentions(w, names) for w in words):
             unmet.append(want)
     return unmet
 

@@ -14,6 +14,7 @@ from pantry.cook import (
     BASE_CARBS,
     BASE_PROTEINS,
     CookNowError,
+    craving_choices,
     unmet_cravings,
     format_report_markdown,
     format_recipe_markdown,
@@ -21,7 +22,7 @@ from pantry.cook import (
     revise_recipe,
     suggest_substitutes,
 )
-from pantry.scan import ScanError, confirm_rows, scan_images
+from pantry.scan import ScanError, confirm_rows, scan_by_storage
 
 # -- look and feel -------------------------------------------------------------
 # CU Boulder palette (colors only, no university logos or marks):
@@ -340,6 +341,14 @@ BRAND_HTML = (
 )
 
 
+# Dropdowns whose choices are filled in after startup (from the database).
+# Gradio checks a submitted value against the choices the component had at
+# STARTUP, so without this every pick errors ("Value: '69' is not in the list
+# of choices: []"). Safe: each handler validates the value itself (IDs are
+# looked up, ingredient names are checked against the kitchen).
+LIVE_CHOICES = {"allow_custom_value": True}
+
+
 def intro(text: str) -> None:
     """One short line of grey helper text under a tab or section."""
     gr.Markdown(text, elem_classes=["pantry-intro"])
@@ -371,7 +380,8 @@ VISION_UNAVAILABLE = (
     "Could not reach the vision service, please try again. (Class endpoints "
     "missing or unreachable — check class-endpoints.txt and your connection.)"
 )
-NO_PHOTOS = "Please upload at least one photo first."
+NO_PHOTOS = ("Add at least one photo first (🧊 Fridge, ❄️ Freezer or "
+             "🥫 Pantry).")
 EDITOR_DATATYPES = ["str", "number", "str", "number", "str"]
 
 
@@ -586,23 +596,24 @@ def _home_tab(app, app_state):
 # -- Inventory tab -----------------------------------------------------------
 
 def _inventory_tab(app, app_state) -> None:
-    with gr.Tab(TABS[1], id="inventory"):
+    with gr.Tab(TABS[1], id="inventory") as inventory_tab:
         banner("inventory", "Inventory", "Stock Your Kitchen",
                "Snap a photo or type it in, check the list, then save it. "
                "Everything else starts here.")
         with gr.Row(equal_height=True):
-            with gr.Column(elem_classes=["pantry-card"]):
-                section("📸 Snap Your Fridge")
-                intro("Upload photos of your fridge, freezer or pantry and "
-                      "Pantry lists what it sees.")
-                upload = gr.File(
-                    label="Fridge & Pantry Photos (JPG or PNG)",
-                    file_count="multiple",
-                    file_types=["image"],
-                    height=130,
-                )
+            with gr.Column(elem_classes=["pantry-card"], scale=2):
+                section("📸 Snap Your Fridge, Freezer or Pantry")
+                intro("Add a photo (or a few) for each spot. Pantry lists what "
+                      "it sees and files each item where you took the photo. "
+                      "Any one spot is enough.")
+                with gr.Row():
+                    uploads = [
+                        gr.File(label=label, file_count="multiple",
+                                file_types=["image"], height=120)
+                        for label in ("🧊 Fridge", "❄️ Freezer", "🥫 Pantry")
+                    ]
                 scan_btn = gr.Button("📸 Scan Photos", variant="primary")
-            with gr.Column(elem_classes=["pantry-card"]):
+            with gr.Column(elem_classes=["pantry-card"], scale=1):
                 section("✍️ Or Enter It Yourself")
                 intro("No photo? Add a row for each item and type its name, "
                       "amount and unit (g, kg, lb, oz, cups, each…).")
@@ -633,7 +644,7 @@ def _inventory_tab(app, app_state) -> None:
         with gr.Row(equal_height=True):
             remove_pick = gr.Dropdown(
                 choices=[], multiselect=True, scale=4,
-                label="Choose Items to Remove")
+                label="Choose Items to Remove", **LIVE_CHOICES)
             remove_inv_btn = gr.Button("🗑️ Remove", size="sm", scale=1)
             clear_inv_btn = gr.Button("🧹 Clear Everything", size="sm",
                                       variant="stop", scale=1)
@@ -659,16 +670,24 @@ def _inventory_tab(app, app_state) -> None:
             return (kitchen_cards_html(items),
                     gr.update(choices=remove_choices(items), value=[]))
 
-        def do_scan(paths, current_df, selected):
-            if not paths:
+        def do_scan(fridge, freezer, pantry, current_df, selected):
+            groups = {"fridge": list(fridge or []),
+                      "freezer": list(freezer or []),
+                      "pantry": list(pantry or [])}
+            n_photos = sum(len(v) for v in groups.values())
+            if not n_photos:
                 return current_df, NO_PHOTOS, selected
             if app_state.clients is None:
                 return current_df, VISION_UNAVAILABLE, selected
             try:
-                candidates = scan_images(app_state.clients, paths)
+                candidates = scan_by_storage(app_state.clients, groups)
                 new_df = candidates_to_df(candidates)
-                msg = (f"Found {len(candidates)} item(s) in {len(paths)} "
-                       "photo(s). Edit below, then confirm.")
+                per_spot = ", ".join(
+                    f"{sum(1 for c in candidates if c.get('storage') == k)} "
+                    f"in the {k}" for k, v in groups.items() if v)
+                msg = (f"📸 Found {len(candidates)} item(s) in {n_photos} "
+                       f"photo(s): {per_spot}. Check the list below, then "
+                       "save it.")
                 return new_df, msg, []  # new rows -> old selection is stale
             except ScanError as exc:
                 return current_df, f"⚠️ {exc}", selected
@@ -729,7 +748,7 @@ def _inventory_tab(app, app_state) -> None:
         def refresh_staples_box():
             return ", ".join(app_state.db.get_staples())
 
-        scan_btn.click(do_scan, [upload, editor, sel_state],
+        scan_btn.click(do_scan, [*uploads, editor, sel_state],
                        [editor, scan_status, sel_state])
         editor.select(on_editor_select, [sel_state], [sel_state])
         add_row_btn.click(do_add_row, [editor], [editor])
@@ -746,6 +765,9 @@ def _inventory_tab(app, app_state) -> None:
                             [inv_table, remove_pick, inv_status])
         staples_btn.click(do_save_staples, [staples_box], [staples_status])
         app.load(refresh_inventory, None, [inv_table, remove_pick])
+        # other tabs change the kitchen too ("I Cooked This", another browser
+        # tab): refresh the cards whenever the tab is opened
+        inventory_tab.select(refresh_inventory, None, [inv_table, remove_pick])
         # the staples box was only filled when the server started, so a new
         # browser tab showed (and Save re-wrote) an out-of-date list
         app.load(refresh_staples_box, None, [staples_box])
@@ -774,15 +796,17 @@ def _cook_tab(app, app_state) -> None:
             section("🍽️ Your Cravings")
             with gr.Row():
                 protein_in = gr.Dropdown(BASE_PROTEINS, value="Any",
-                                         label="🥩 Base Protein")
+                                         label="🥩 Base Protein",
+                                         **LIVE_CHOICES)
                 carb_in = gr.Dropdown(BASE_CARBS, value="Any",
-                                      label="🍚 Base Carb")
+                                      label="🍚 Base Carb", **LIVE_CHOICES)
                 servings_in = gr.Slider(minimum=1, maximum=8, step=1, value=2,
                                         label="👥 Servings")
             with gr.Row():
                 base_dd = gr.Dropdown(
                     label="🥔 Build It Around (Items From Your Kitchen)",
-                    choices=[], multiselect=True, interactive=True)
+                    choices=[], multiselect=True, interactive=True,
+                    **LIVE_CHOICES)
                 request_box = gr.Textbox(
                     label="💭 Anything Else?",
                     placeholder="e.g. potato with some protein, something "
@@ -829,10 +853,11 @@ def _cook_tab(app, app_state) -> None:
                   "The recipe is rewritten and checked again.")
             with gr.Row():
                 sub_ingredient = gr.Dropdown(
-                    label="Recipe Ingredient", choices=[], interactive=True)
+                    label="Recipe Ingredient", choices=[], interactive=True,
+                    **LIVE_CHOICES)
                 sub_replacement = gr.Dropdown(
                     label="Replace With (From Your Kitchen)", choices=[],
-                    interactive=True)
+                    interactive=True, **LIVE_CHOICES)
             with gr.Row():
                 swap_btn = gr.Button("🔄 Swap", size="sm")
                 remove_btn = gr.Button("➖ Remove", size="sm")
@@ -1078,6 +1103,21 @@ def _cook_tab(app, app_state) -> None:
         # inventory and targets change on other tabs: refresh on entry
         cook_tab.select(refresh_prefs, [base_dd], [base_dd, targets_md])
         app.load(refresh_prefs, [base_dd], [base_dd, targets_md])
+
+        def refresh_cravings(protein, carb):
+            """Only offer cravings the kitchen has (Cook Now is inventory-only)."""
+            names = [i["name"] for i in app_state.db.list_items()]
+            out = []
+            for options, current in ((BASE_PROTEINS, protein), (BASE_CARBS, carb)):
+                choices = craving_choices(names, options, allow_to_buy=False)
+                values = [v for _, v in choices]
+                out.append(gr.update(choices=choices,
+                                     value=current if current in values else "Any"))
+            return tuple(out)
+
+        cook_tab.select(refresh_cravings, [protein_in, carb_in],
+                        [protein_in, carb_in])
+        app.load(refresh_cravings, [protein_in, carb_in], [protein_in, carb_in])
         sub_outputs = [sub_status, recipe_md, report_md, sub_ingredient,
                        sub_replacement, recipe_state]
         swap_btn.click(lambda i, r, cur: do_substitute(i, r, False, cur),
@@ -1344,12 +1384,13 @@ def _plan_tab(app, app_state):
                     label="🍯 Sweet ↔ Savory 🧂")
             with gr.Row():
                 plan_protein = gr.Dropdown(BASE_PROTEINS, value="Any",
-                                           label="🥩 Base Protein")
+                                           label="🥩 Base Protein",
+                                           **LIVE_CHOICES)
                 plan_carb = gr.Dropdown(BASE_CARBS, value="Any",
-                                        label="🍚 Base Carb")
+                                        label="🍚 Base Carb", **LIVE_CHOICES)
                 plan_feature = gr.Dropdown(
                     label="🥔 Work These In Somewhere", choices=[],
-                    multiselect=True, interactive=True)
+                    multiselect=True, interactive=True, **LIVE_CHOICES)
             plan_request = gr.Textbox(
                 label="💭 Anything Else?",
                 placeholder="e.g. quick weeknight dinners, one pasta night")
@@ -1494,6 +1535,21 @@ def _plan_tab(app, app_state):
                                      plan_request],
                                     [plan_status, plan_md, plan_state])
         plan_tab.select(refresh_feature, [plan_feature], [plan_feature])
+
+        def refresh_plan_cravings(protein, carb):
+            """Meal plans may buy: ✅ what you have, 🛒 what you'd buy."""
+            names = [i["name"] for i in app_state.db.list_items()]
+            return tuple(
+                gr.update(choices=craving_choices(names, options,
+                                                  allow_to_buy=True),
+                          value=current or "Any")
+                for options, current in ((BASE_PROTEINS, protein),
+                                         (BASE_CARBS, carb)))
+
+        plan_tab.select(refresh_plan_cravings, [plan_protein, plan_carb],
+                        [plan_protein, plan_carb])
+        app.load(refresh_plan_cravings, [plan_protein, plan_carb],
+                 [plan_protein, plan_carb])
         app.load(refresh_feature, [plan_feature], [plan_feature])
         list_btn.click(do_list, [plan_state], [list_md])
         # an old shopping list (or "Generate a meal plan first.") must not
@@ -1508,7 +1564,9 @@ def _saved_tab(app, app_state):
     with gr.Tab(TABS[6], id="saved") as saved_tab:
         banner("saved", "Saved", "Your Saved Plans",
                "Every meal plan you make is kept here, even after a restart.")
-        plans_drop = gr.Dropdown(label="Saved Plans", choices=_plan_choices(app_state.db))
+        plans_drop = gr.Dropdown(label="Saved Plans",
+                                 choices=_plan_choices(app_state.db),
+                                 **LIVE_CHOICES)
         with gr.Row():
             view_btn = gr.Button("👀 View Plan", variant="primary", size="sm")
             delete_btn = gr.Button("🗑️ Delete Plan", variant="stop", size="sm")

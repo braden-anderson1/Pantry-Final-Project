@@ -378,3 +378,93 @@ def test_empty_kitchen_card_and_remove_choices():
     assert "Your kitchen is empty" in kitchen_cards_html([])
     assert remove_choices([{"id": 7, "name": "eggs", "quantity": 12,
                             "unit": "each"}]) == [("eggs · 12 each (ID 7)", "7")]
+
+
+# -- dropdowns filled after startup -----------------------------------------------
+
+@pytest.mark.parametrize("label,value", [
+    ("Choose Items to Remove", ["69"]),
+    ("🥔 Build It Around (Items From Your Kitchen)", ["eggs"]),
+    ("Recipe Ingredient", "eggs"),
+    ("Replace With (From Your Kitchen)", "tofu"),
+    ("🥔 Work These In Somewhere", ["rice"]),
+    ("Saved Plans", "Plan (2 days) (#5, 2026-11-30 14:00:00)"),
+])
+def test_live_dropdowns_accept_values_added_after_startup(db, label, value):
+    # Jack's bug: removing an item errored with "Value: '69' is not in the
+    # list of choices: []" -- Gradio checks the STARTUP choices.
+    from pantry.ui import build_ui
+    app = build_ui(None, db)
+    dropdown = next(c for c in app.blocks.values()
+                    if getattr(c, "label", None) == label)
+    assert dropdown.preprocess(value) == value
+
+
+# -- fridge / freezer / pantry photos ---------------------------------------------
+
+class _VisionFake:
+    def __init__(self):
+        self.calls = 0
+
+    def vision_json(self, images, prompt, **kw):
+        self.calls += 1
+        return {"items": [{"name": f"item{self.calls}", "storage": "pantry"}]}
+
+
+def test_scan_by_storage_files_items_where_the_photo_was_taken(tmp_path):
+    from PIL import Image
+    from pantry.scan import scan_by_storage
+    photo = tmp_path / "p.png"
+    Image.new("RGB", (8, 8), "white").save(photo)
+    qwen = _VisionFake()
+    items = scan_by_storage(SimpleNamespace(qwen=qwen), {
+        "fridge": [str(photo)], "freezer": [str(photo), str(photo)],
+        "pantry": []})
+    assert qwen.calls == 3                       # one call per photo
+    assert [i["storage"] for i in items] == ["fridge", "freezer", "freezer"]
+
+
+def test_scan_handler_reports_items_per_spot(db, tmp_path):
+    from PIL import Image
+    from pantry.ui import build_ui, empty_editor
+    photo = tmp_path / "p.png"
+    Image.new("RGB", (8, 8), "white").save(photo)
+    app = build_ui(SimpleNamespace(qwen=_VisionFake(), kroger=None), db)
+    scan = next(f for f in app.fns.values() if f.name == "do_scan").fn
+    df, msg, _ = scan([str(photo)], None, [str(photo)], empty_editor(), [])
+    assert len(df) == 2 and list(df["Storage"]) == ["fridge", "pantry"]
+    assert "1 in the fridge, 1 in the pantry" in msg
+    assert "Add at least one photo" in scan(None, None, None, empty_editor(), [])[1]
+
+
+
+# -- cravings you actually have ----------------------------------------------------
+
+KITCHEN = ["Organic Ground Beef", "Loheng Pasture Raised Eggs", "white rice",
+           "eggplant", "hamburger buns"]
+
+
+def test_cook_now_cravings_offer_only_what_you_have():
+    from pantry.cook import BASE_CARBS, BASE_PROTEINS, craving_choices
+    proteins = craving_choices(KITCHEN, BASE_PROTEINS, allow_to_buy=False)
+    assert [v for _, v in proteins] == ["Any", "Beef", "Eggs"]  # no pork from "hamburger"
+    assert proteins[1][0] == "✅ Beef (in your kitchen)"
+    carbs = [v for _, v in craving_choices(KITCHEN, BASE_CARBS, allow_to_buy=False)]
+    assert carbs == ["Any", "Rice", "Bread", "No Carbs"]       # "buns" count as bread
+
+
+def test_meal_plan_cravings_mark_have_and_buy():
+    from pantry.cook import BASE_PROTEINS, craving_choices
+    labels = dict((v, l) for l, v in
+                  craving_choices(KITCHEN, BASE_PROTEINS, allow_to_buy=True))
+    assert labels["Beef"].startswith("✅") and labels["Shrimp"].startswith("🛒")
+
+
+def test_cravings_refresh_resets_a_craving_you_no_longer_have(db):
+    from pantry.ui import build_ui
+    db.add_items([{"name": "eggs", "quantity": 6, "unit": "each"}])
+    app = build_ui(None, db)
+    fn = next(f for f in app.fns.values() if f.name == "refresh_cravings").fn
+    protein, carb = fn("Shrimp", "Any")
+    assert protein["value"] == "Any"
+    assert [v for _, v in protein["choices"]] == ["Any", "Eggs"]
