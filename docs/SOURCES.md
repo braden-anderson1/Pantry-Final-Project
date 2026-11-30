@@ -75,21 +75,13 @@ docs/BUILD_LOG.md.
 
 ## Images
 
-Tab banner photos live in `pantry/assets/` (see `pantry/assets/README.md`
-for which file goes with which tab). A tab whose photo is missing shows a
-gold gradient instead.
+Tab banner photos live in `pantry/assets/` (`pantry/assets/README.md` lists
+which photo is on which tab). All were supplied by Jack Collins on
+2026-11-30 from **Adobe Stock** (free collection, per Jack); the Inventory,
+Cook Now and Help banners are crops of the Home kitchen and the mezze board.
+**Before submission, record each photo's Adobe Stock ID/URL here and confirm
+it was downloaded with a license (no watermark).** Resized/cropped only.
 
-- `home.jpg` (Home hero: dark kitchen with a wood island) and `cook.jpg`
-  (Cook Now: mezze board), plus crops of those two photos for the other
-  tabs (`inventory`, `plan`, `saved`, `settings` from the kitchen;
-  `reverse`, `targets` from the board), were supplied by Jack Collins on 2026-11-30 from
-  **Adobe Stock** (free collection, per Jack). **Before submission, record
-  each photo's Adobe Stock ID/URL here and confirm it was downloaded with a
-  license (no watermark).**
-- More Adobe Stock photos were chosen for the other tabs; the copies shared
-  so far are watermarked previews, which can't be used in the finished app.
-  Add the licensed, watermark-free downloads with the file names in
-  `pantry/assets/README.md`.
 - Heading font: Playfair Display (SIL Open Font License), loaded from
   Google Fonts; falls back to Didot/Georgia offline.
 

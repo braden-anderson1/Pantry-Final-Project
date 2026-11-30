@@ -127,12 +127,19 @@ body, .gradio-container { background:
   padding: 6px 14px; font-size: .85rem; backdrop-filter: blur(6px); }
 
 /* per-tab photo banner (photo set inline; gradient when no photo) */
-.pantry-banner-photo { border-radius: 20px; overflow: hidden; min-height: 190px;
-  padding: 30px 34px; display: flex; flex-direction: column; justify-content: center;
-  background-color: #1a1814; background-position: center 55%;
-  background-size: cover; background-repeat: no-repeat;
-  color: #fff; animation: pantryRise .6s ease;
+.pantry-banner-photo { position: relative; border-radius: 20px; overflow: hidden;
+  min-height: 210px; padding: 30px 34px; display: flex; flex-direction: column;
+  justify-content: center; color: #fff; animation: pantryRise .6s ease;
+  background: linear-gradient(120deg, #0f0e0c 0%, #1f1c16 55%, #2c271d 100%);
   box-shadow: 0 16px 40px rgba(0,0,0,0.16); }
+/* the photo fills the right ~70% and fades into the dark text panel, so a
+   normal photo isn't squeezed into a thin, zoomed-in strip */
+.pantry-banner-photo .pb-photo { position: absolute; top: 0; right: 0; bottom: 0;
+  width: 70%; background-size: cover; background-repeat: no-repeat;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 32%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 32%); }
+.pantry-banner-photo > :not(.pb-photo) { position: relative; z-index: 1;
+  max-width: 52%; }
 .pantry-banner-photo.no-photo { background-image:
   radial-gradient(600px 220px at 90% 10%, rgba(207,184,124,0.35), transparent 60%),
   linear-gradient(120deg, #0f0e0c 0%, #26221a 55%, #4a3f25 100%) !important; }
@@ -260,8 +267,7 @@ HEAD = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
 # Dark only behind the text (left); the photo shows clearly on the right.
 _OVERLAY = ("linear-gradient(100deg, rgba(0,0,0,0.80) 0%, "
             "rgba(0,0,0,0.45) 42%, rgba(0,0,0,0.0) 75%)")
-_BANNER_OVERLAY = ("linear-gradient(90deg, rgba(0,0,0,0.78) 0%, "
-                   "rgba(0,0,0,0.40) 40%, rgba(0,0,0,0.0) 70%)")
+
 
 
 def _bg(url: str, overlay: str) -> str:
@@ -285,14 +291,26 @@ def hero_html() -> str:
     )
 
 
+# where each photo's subject is, so the right part stays in frame
+PHOTO_FOCUS = {
+    "inventory": "center 45%", "cook": "center 50%", "reverse": "center 45%",
+    "plan": "center 50%", "targets": "60% 55%", "saved": "35% 45%",
+    "settings": "center 60%",
+}
+
+
 def banner(key: str, eyebrow: str, title: str, text: str) -> None:
-    """A tab's photo banner; a gold gradient when its photo is missing."""
+    """A tab's banner: dark text panel on the left, the tab's photo on the
+    right; a gold gradient when its photo is missing."""
     import html
 
     url = photo_url(key)
+    photo = (f'<div class="pb-photo" style="background-image: url(\'{url}\'); '
+             f'background-position: {PHOTO_FOCUS.get(key, "center")};"></div>'
+             if url else "")
     cls = "pantry-banner-photo" + ("" if url else " no-photo")
     gr.HTML(
-        f'<div class="{cls}" style="{_bg(url, _BANNER_OVERLAY)}">'
+        f'<div class="{cls}">{photo}'
         f'<p class="eyebrow">{html.escape(eyebrow)}</p>'
         f"<h2>{html.escape(title)}</h2><p>{html.escape(text)}</p></div>"
     )
