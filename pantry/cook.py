@@ -73,6 +73,91 @@ def heat_phrase(heat: int) -> str:
     return HEAT_PHRASES.get(int(heat), HEAT_PHRASES[1])
 
 
+# Sweet <-> savory slider (0-4)
+FLAVOR_PHRASES = {
+    0: "sweet",
+    1: "mostly sweet",
+    2: "a balance of sweet and savory",
+    3: "mostly savory",
+    4: "savory",
+}
+
+# Craving pickers. "Any" (or blank) means no preference.
+BASE_PROTEINS = ["Any", "Chicken", "Beef", "Pork", "Turkey", "Fish",
+                 "Shrimp", "Eggs", "Tofu", "Beans or Lentils"]
+BASE_CARBS = ["Any", "Rice", "Pasta", "Bread", "Potatoes", "Tortillas",
+              "Noodles", "Quinoa", "No Carbs"]
+
+
+# words that show a craving made it into the recipe
+CRAVING_WORDS = {
+    "Chicken": ["chicken"], "Beef": ["beef", "steak"],
+    "Pork": ["pork", "bacon", "ham", "sausage", "chorizo"],
+    "Turkey": ["turkey"], "Fish": ["fish", "salmon", "tuna", "cod", "tilapia"],
+    "Shrimp": ["shrimp", "prawn"], "Eggs": ["egg"], "Tofu": ["tofu"],
+    "Beans or Lentils": ["bean", "lentil", "chickpea"],
+    "Rice": ["rice"], "Pasta": ["pasta", "spaghetti", "penne", "macaroni",
+                                "linguine", "fettuccine"],
+    "Bread": ["bread", "toast", "bun", "bagel", "baguette", "pita"],
+    "Potatoes": ["potato"], "Tortillas": ["tortilla"],
+    "Noodles": ["noodle", "ramen", "udon"], "Quinoa": ["quinoa"],
+}
+
+
+def unmet_cravings(recipe: dict, preferences: dict | None) -> list[str]:
+    """Cravings (e.g. "Shrimp") that no recipe ingredient satisfies, so the
+    UI can say "no shrimp in your kitchen" instead of silently ignoring it."""
+    prefs = preferences or {}
+    names = " ".join(str(i.get("name", "")).lower()
+                     for i in (recipe or {}).get("ingredients", []))
+    unmet = []
+    for key in ("protein", "carb"):
+        want = str(prefs.get(key) or "")
+        words = CRAVING_WORDS.get(want)
+        if words and not any(w in names for w in words):
+            unmet.append(want)
+    return unmet
+
+
+def preference_lines(preferences: dict | None, *, allow_to_buy: bool) -> list[str]:
+    """Prompt lines for the user's cravings and taste sliders.
+
+    Cook Now is inventory-only, so a craving the inventory can't satisfy
+    becomes "the closest thing you have", never an invented ingredient.
+    """
+    prefs = preferences or {}
+    lines = []
+    for key, label in (("protein", "main protein"), ("carb", "base carb")):
+        want = str(prefs.get(key) or "").strip()
+        if not want or want.lower() == "any":
+            continue
+        if want.lower() == "no carbs":
+            lines.append("The user wants NO starchy base (no rice, pasta, "
+                         "bread, potatoes or tortillas).")
+        elif allow_to_buy:
+            lines.append(f"The user is craving {want.lower()} as the "
+                         f"{label}: build the recipe around it (buy it if "
+                         "it is not available).")
+        else:
+            lines.append(f"The user is craving {want.lower()} as the "
+                         f"{label}: build the recipe around it if it is in "
+                         "the available ingredients; otherwise use the "
+                         "closest available alternative (never invent it).")
+    flavor = prefs.get("flavor")
+    if flavor is not None:
+        lines.append("Flavor profile: "
+                     + FLAVOR_PHRASES.get(int(flavor), FLAVOR_PHRASES[3]) + ".")
+    minutes = prefs.get("max_minutes")
+    if minutes:
+        lines.append(f"Total time (prep + cooking) at most {int(minutes)} "
+                     "minutes.")
+    servings = prefs.get("servings")
+    if servings:
+        lines.append(f"Make exactly {int(servings)} serving(s) "
+                     "(the servings field must be this number).")
+    return lines
+
+
 def _ingredient_block(items, use_soon: bool) -> str:
     def sort_key(item):
         days = item.get("days_left")
@@ -112,6 +197,7 @@ def build_cook_prompt(
     feedback: str = "",
     avoid_titles: list[str] | None = None,
     allow_to_buy: bool = False,
+    preferences: dict | None = None,
 ) -> str:
     """Prompt for one recipe, quantities in grams.
 
@@ -141,6 +227,7 @@ def build_cook_prompt(
         "",
         f"Spiciness target: {heat_phrase(heat)} (scale 0-5).",
     ]
+    parts += preference_lines(preferences, allow_to_buy=allow_to_buy)
     if use_soon:
         parts.append(
             "PRIORITY: use the items marked '(use within N days)' first — "
@@ -266,6 +353,7 @@ def generate_recipe(
     budget: dict | None = None,
     avoid_titles: list[str] | None = None,
     allow_to_buy: bool = False,
+    preferences: dict | None = None,
 ) -> tuple[dict, list[VerifyReport]]:
     """Generate + verify a recipe from the confirmed inventory.
 
@@ -283,6 +371,7 @@ def generate_recipe(
         items, staples, heat=heat, use_soon=use_soon,
         macro_targets=macro_targets, budget=budget,
         avoid_titles=avoid_titles, allow_to_buy=allow_to_buy,
+        preferences=preferences,
     )
     reports: list[VerifyReport] = []
     recipe: dict = {}
@@ -339,6 +428,7 @@ def generate_recipe(
             items, staples, heat=heat, use_soon=use_soon,
             macro_targets=macro_targets, budget=budget, feedback=feedback,
             avoid_titles=avoid_titles, allow_to_buy=allow_to_buy,
+            preferences=preferences,
         )
     return recipe, reports
 

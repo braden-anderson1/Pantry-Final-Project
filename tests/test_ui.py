@@ -50,7 +50,7 @@ class TestHelpers:
         cands = [{"name": "milk", "quantity": 1.0, "unit": "carton",
                   "days_left": 5, "storage": "fridge"}]
         df = candidates_to_df(cands)
-        assert list(df.columns) == ["name", "quantity", "unit", "days_left", "storage"]
+        assert list(df.columns) == ["Name", "Quantity", "Unit", "Days Left", "Storage"]
         rows = df_to_rows(df)
         assert rows[0]["name"] == "milk"
         assert rows[0]["quantity"] == 1.0

@@ -15,7 +15,7 @@ def main() -> None:
     from pantry.clients import build_clients
     from pantry.config import load_settings
     from pantry.db import PantryDB
-    from pantry.ui import CSS, THEME, build_ui
+    from pantry.ui import CSS, HEAD, THEME, build_ui
 
     settings = load_settings()
     db = PantryDB()
@@ -25,7 +25,7 @@ def main() -> None:
     except Exception as exc:
         print(f"[pantry] class services unavailable at startup: {exc}")
     app = build_ui(clients, db)
-    app.launch(server_name="127.0.0.1", theme=THEME, css=CSS)
+    app.launch(server_name="127.0.0.1", theme=THEME, css=CSS, head=HEAD)
 
 
 if __name__ == "__main__":

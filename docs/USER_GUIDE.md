@@ -21,15 +21,15 @@ home screen with seven tabs across the top.
 1. Click **Inventory**.
 2. Upload one or more photos of your fridge, freezer, and pantry shelves
    (drag & drop works).
-3. Click **Scan photos**. Pantry's vision model reads the photos and fills
+3. Click **📸 Scan Photos**. Pantry's vision model reads the photos and fills
    the table with the items it found — name, quantity, unit, days until it
    goes bad, and storage spot.
-4. **Edit anything it got wrong** — click a cell and type. Use **+ Add row** to type
-   items in by hand, **Remove selected rows**, or **Clear list**.
-5. Click **Save to my kitchen**. Only confirmed items count from
+4. **Edit anything it got wrong** — click a cell and type. Use **➕ Add a Row** (under **✍️ Or Enter It Yourself**)
+   to type items in by hand, **🗑️ Remove Selected Rows**, or **↺ Clear List**.
+5. Click **✅ Save to My Kitchen**. Only confirmed items count from
    now on. Photos are never saved.
 
-Under **Pantry staples** (click to open) you can edit — the things you
+Under **🧂 Pantry Staples** (click to open) you can edit — the things you
 always have (salt, water, cooking oil…). Staples count as available for every
 recipe.
 
@@ -37,10 +37,15 @@ recipe.
 
 ![The Cook Now tab](images/tab-cook-now.png)
 
-1. Choose a **spiciness** (0 = no heat, 5 = very spicy).
-2. Tick **Use what spoils first** to make Pantry prioritize the
+1. Under **🍽️ Your Cravings**, optionally pick a **🥩 Base Protein** and a
+   **🍚 Base Carb** (or **No Carbs**) and the number of **👥 Servings**. If
+   you crave something you don't have, Pantry uses the closest thing in
+   your kitchen and tells you so.
+   Under **🎚️ Your Mood**, set **🌶️ Spiciness**, **🍯 Sweet ↔ Savory 🧂**
+   and **⏱️ Max Cooking Time**. Don't like the result? **↺ Clear** starts over.
+2. Tick **♻️ Use What Spoils First** to make Pantry prioritize the
    items that spoil soonest.
-3. Click **Make me a recipe**. Pantry asks the model to write a recipe using
+3. Click **✨ Make Me a Recipe**. Pantry asks the model to write a recipe using
    *only your inventory plus staples*, with every ingredient in grams.
 
 Next to the recipe is the **verification report** — this is the part that makes
@@ -58,16 +63,16 @@ Pantry different:
 
 You can also:
 
-- Open **Change an ingredient** to **swap** a recipe ingredient for another item from your inventory (the
+- Open **🔄 Change an Ingredient** to **swap** a recipe ingredient for another item from your inventory (the
   recipe is revised and re-verified), **remove** an ingredient, or ask for
   **substitute suggestions**.
-- Open **Make it cheaper** and click **Find cheaper swaps** to see cheaper versions (each one is
+- Open **💸 Make It Cheaper** and click **💸 Find Cheaper Swaps** to see cheaper versions (each one is
   re-verified for macros and price before being offered).
 
 ## 3. Recreate a restaurant dish (Reverse Engineer tab)
 
 1. Upload a photo of a restaurant dish.
-2. Click **Make it at home**. Pantry identifies the dish, writes
+2. Click **🍽️ Make It at Home**. Pantry identifies the dish, writes
    a home-cookable recipe (ingredients in grams), and compares it against
    your inventory: **what you already have** and a **to-buy list** for what's
    missing. Macros and prices are still verified.
@@ -86,9 +91,9 @@ faked to fit.
 ## 5. A week of meals and one shopping list (Meal Plan & Groceries)
 
 1. Choose how many days of meals (1–7).
-2. **Plan my meals** — one verified recipe per day, saved to your
+2. **🗓️ Plan My Meals** — one verified recipe per day, saved to your
    plans.
-3. **Build shopping list** — Pantry merges duplicate ingredients (including
+3. **🛒 Build Shopping List** — Pantry merges duplicate ingredients (including
    aliases like "scallions" and "green onions"), adds up grams, subtracts
    what your inventory already covers, and groups the rest by store section
    (produce, dairy, meat, frozen, bakery, pantry). Nothing is silently
@@ -100,7 +105,7 @@ faked to fit.
 - In **Targets & Budget** set a **budget per recipe** and your **store ZIP**
   (prices come from that Kroger).
 - Over-budget recipes are flagged in verification.
-- Use **Find cheaper swaps** (under **Make it cheaper**) in Cook Now to find savings, each swap
+- Use **💸 Find Cheaper Swaps** (under **💸 Make It Cheaper**) in Cook Now to find savings, each swap
   re-verified.
 
 ## 7. Saved plans

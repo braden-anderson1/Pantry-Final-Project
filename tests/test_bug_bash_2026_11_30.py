@@ -266,3 +266,32 @@ def test_theme_survives_launch_comparison():
 def test_descriptive_parenthetical_is_searched_first(name, first):
     from pantry.clients.kroger import fallback_terms
     assert fallback_terms(name)[0] == first
+
+
+# -- cravings and taste sliders ---------------------------------------------------
+
+def test_cravings_and_sliders_reach_the_prompt():
+    from pantry.cook import build_cook_prompt
+    prompt = build_cook_prompt(INVENTORY, STAPLES, preferences={
+        "protein": "Beef", "carb": "No Carbs", "flavor": 0,
+        "max_minutes": 20, "servings": 3})
+    assert "craving beef" in prompt and "never invent it" in prompt
+    assert "NO starchy base" in prompt
+    assert "Flavor profile: sweet." in prompt
+    assert "at most 20 minutes" in prompt
+    assert "exactly 3 serving(s)" in prompt
+
+
+def test_any_means_no_craving_and_meal_plans_may_buy_it():
+    from pantry.cook import build_cook_prompt
+    assert "craving" not in build_cook_prompt(
+        INVENTORY, STAPLES, preferences={"protein": "Any", "carb": "Any"})
+    assert "buy it if" in build_cook_prompt(
+        INVENTORY, STAPLES, allow_to_buy=True, preferences={"protein": "Fish"})
+
+
+def test_unmet_craving_is_reported():
+    from pantry.cook import unmet_cravings
+    recipe = _recipe(("Jimmy Dean sausage patties", 100), ("eggs", 50))
+    assert unmet_cravings(recipe, {"protein": "Shrimp", "carb": "Any"}) == ["Shrimp"]
+    assert unmet_cravings(recipe, {"protein": "Eggs", "carb": "Any"}) == []

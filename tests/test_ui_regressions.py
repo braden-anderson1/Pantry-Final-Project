@@ -14,7 +14,7 @@ def component(app, label):
 
 def test_inventory_actions_use_the_visible_editor(db):
     app = build_ui(None, db)
-    editor = component(app, 'Scan results — edit, add, or delete before confirming')
+    editor = component(app, 'Your List — Edit, Add or Delete Before Saving')
     for name in ['do_scan', 'do_add_row', 'do_remove_selected', 'do_confirm']:
         assert editor in callback(app, name).inputs
         assert editor in callback(app, name).outputs
@@ -31,13 +31,13 @@ def test_saved_targets_populate_controls_and_reload(db):
     db.set_targets({'mode': 'per_meal', 'values': {'energy_kcal': 500, 'protein_g': 30},
                     'tolerance_pct': 15})
     app = build_ui(None, db)
-    assert component(app, 'Target mode').value == 'per meal'
+    assert component(app, 'Target Mode').value == 'Per Meal'
     assert component(app, 'Calories').value == 500
     assert component(app, 'Protein (g)').value == 30
     assert component(app, 'Tolerance (%)').value == 15
     db.set_targets({'mode': 'daily', 'values': {'energy_kcal': 2000}, 'tolerance_pct': 20})
     refreshed = callback(app, 'refresh_target_controls').fn()
-    assert refreshed == ('daily', 2000, 0, 0, 0, 20)
+    assert refreshed == ('Daily', 2000, 0, 0, 0, 20)
 
 
 @pytest.mark.parametrize('remove', [False, True])
@@ -60,7 +60,7 @@ def test_revisions_keep_saved_constraints(db, monkeypatch, remove):
     # Swap/Remove read the per-session recipe from gr.State (last input)
     inputs_n = 2 if remove else 3
     fn = next(f for f in app.fns.values() if f.name == '<lambda>' and len(f.inputs) == inputs_n
-              and getattr(f.inputs[0], 'label', '') == 'Recipe ingredient')
+              and getattr(f.inputs[0], 'label', '') == 'Recipe Ingredient')
     out = fn.fn('rice', recipe) if remove else fn.fn('rice', 'rice', recipe)
     assert out[-1] == recipe  # revised recipe goes back into the session state
     assert received['macro_targets'] == db.get_targets()
@@ -82,7 +82,7 @@ def test_saved_selector_refreshes_choices_after_create_delete(db):
     deps = app.get_config_file()['dependencies']
     plan_dep = next(d for d in deps if d['id'] == plan_fn._id)
     assert any(d['trigger_after'] == plan_dep['id'] and d['outputs'] ==
-               [component(app, 'Saved plans')._id] for d in deps)
+               [component(app, 'Saved Plans')._id] for d in deps)
 
 
 def test_saved_plan_shows_instructions_and_persisted_report(tmp_path):

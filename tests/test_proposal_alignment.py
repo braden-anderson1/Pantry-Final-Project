@@ -349,7 +349,7 @@ class TestUI:
         app = build_ui(None, db)
         editor = next(c for c in app.blocks.values()
                       if getattr(c, "label", "") ==
-                      "Scan results — edit, add, or delete before confirming")
+                      "Your List — Edit, Add or Delete Before Saving")
         assert editor.datatype == ["str", "number", "str", "number", "str"]
 
     def test_typed_quantity_survives_confirm(self, db):
