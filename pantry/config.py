@@ -98,6 +98,17 @@ class Settings:
         )
 
 
+def _secret_env(name: str) -> str:
+    """A key from the environment, or "" when it is unset or still the
+    .env.example placeholder ("your_usda_api_key_here"). Copying the example
+    without filling in a key must mean "missing" (clear "unavailable"
+    message), not a real key that fails with HTTP 401."""
+    value = os.environ.get(name, "").strip().strip("'\"")
+    if value.lower().startswith("your_") or value.lower().endswith("_here"):
+        return ""
+    return value
+
+
 def load_settings(env_file: Path | str | None = None) -> Settings:
     """Load settings from an optional .env file plus the process environment.
 
@@ -107,9 +118,9 @@ def load_settings(env_file: Path | str | None = None) -> Settings:
     if env_path.exists():
         load_dotenv(env_path, override=False)
     return Settings(
-        usda_api_key=os.environ.get("USDA_API_KEY", "").strip(),
-        kroger_client_id=os.environ.get("KROGER_CLIENT_ID", "").strip(),
-        kroger_client_secret=os.environ.get("KROGER_CLIENT_SECRET", "").strip(),
+        usda_api_key=_secret_env("USDA_API_KEY"),
+        kroger_client_id=_secret_env("KROGER_CLIENT_ID"),
+        kroger_client_secret=_secret_env("KROGER_CLIENT_SECRET"),
         kroger_zip_code=os.environ.get("KROGER_ZIP_CODE", "").strip() or None,
         class_endpoints_file=Path(
             os.environ.get("CLASS_ENDPOINTS_FILE", DEFAULT_CLASS_ENDPOINTS_FILE)

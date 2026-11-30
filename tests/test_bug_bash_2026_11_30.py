@@ -8,6 +8,7 @@
 
 No network: USDA/Kroger are None ("unavailable"), the model is a fake.
 """
+import pathlib
 from types import SimpleNamespace
 
 import pytest
@@ -233,3 +234,15 @@ def test_missing_services_are_named_on_the_main_screen(db):
     db.set_kroger_zip("80202")
     clients.usda.api_key = "k"
     assert degraded_services(clients, db) == []
+
+
+def test_env_example_placeholders_count_as_missing(tmp_path, monkeypatch):
+    # Professor's path: cp .env.example .env, forget a key -> "unavailable",
+    # not a placeholder sent to USDA/Kroger (HTTP 401).
+    from pantry.config import load_settings
+    for var in ("USDA_API_KEY", "KROGER_CLIENT_ID", "KROGER_CLIENT_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+    example = pathlib.Path(__file__).resolve().parent.parent / ".env.example"
+    settings = load_settings(example)
+    assert not settings.has_usda_key
+    assert not settings.has_kroger_credentials

@@ -63,3 +63,4 @@ Format: Bug (as observed) | How it was found | Fix (as applied)
 | Reverse Engineer never said its recipe is an approximation (CLAUDE.md requires it) | Bug bash 2026-11-30, code review | Notice under the dish name |
 | Missing USDA/Kroger key or ZIP was only mentioned on Settings/Help | Bug bash 2026-11-30, first launch without keys | Notice on the main screen naming what is degraded |
 | Shopping list said "eggs — 40 g"; per-meal targets of all zeros said "✅ Saved" but applied nothing | Bug bash 2026-11-30, browser test | Fresh items show "(about N)"; zero targets say nothing is applied |
+| Copying .env.example to .env without filling a key sent the placeholder ("your_usda_api_key_here") to USDA/Kroger: HTTP 401 errors instead of the clear "unavailable — set USDA_API_KEY" message | Bug bash 2026-11-30, fresh clone of the pushed branch following the README | Placeholders count as missing keys. `tests/test_bug_bash_2026_11_30.py` |
