@@ -27,6 +27,10 @@ class FakeUSDA:
         return [{"fdc_id": 1, "description": query}]
 
     def food_nutrients(self, fdc_id):
+        # an outage hits the exact-entry lookup too (common ingredients
+        # skip search)
+        if self.fail:
+            raise USDAError("USDA request failed after retries (HTTP 503)")
         return dict(self.macros)
 
 

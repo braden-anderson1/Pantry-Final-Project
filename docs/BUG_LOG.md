@@ -39,3 +39,6 @@ Format: Bug (as observed) | How it was found | Fix (as applied)
 | Shopping list said "reduces the 150 g you already have" (unclear) | Live UI | "need 250 g, you have 150 g" |
 | Saved-plan timestamps shown in UTC | Live UI | Shown in local time (stored as UTC) |
 | Reverse Engineer "🛒 To buy" ran onto the "You have" line | Live UI | Blank line between them |
+| USDA search returned HTTP 400 for names with parentheses ("Cooked Jasmine Rice (chilled)"), so the whole macro check was "unavailable" | Live USDA | Query drops parenthetical notes and text after a comma |
+| Macros failed on "green onions": the top USDA hit was a branded product with no calories | Live USDA | Generic entries tried before branded; first of 3 with calories wins; Atwater energy (957/958) used when 208 is missing |
+| USDA search picked wrong foods for plain names ("eggs" -> 571 kcal branded item, "cooking oil" -> plantain, "white rice" -> puffed rice) | Live USDA | Exact, ID-checked SR Legacy entries for ~30 common ingredients; rice = raw unless the name says cooked; search is the fallback |

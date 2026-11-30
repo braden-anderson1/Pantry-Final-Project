@@ -165,7 +165,7 @@ Then open **http://127.0.0.1:7860** in your browser. Full walkthrough:
 ## Tests
 
 - Unit/integration suite (mocked external services, no network, no real
-  keys): `.venv/bin/pytest -q` → 292 tests (Windows:
+  keys): `.venv/bin/pytest -q` → 304 tests (Windows:
   `.venv\Scripts\python -m pytest -q`).
 - LIVE smoke test (real class endpoints + USDA + Kroger; prints no secrets;
   skip services whose keys are missing): `.venv/bin/python scripts/smoke_test.py 80202`.

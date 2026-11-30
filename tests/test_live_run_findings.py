@@ -174,3 +174,85 @@ def test_null_replacement_is_valid_and_dropped():
     subs = suggest_substitutes(Clients(), DB(), {"ingredients": []})
     assert subs == [{"ingredient": "cheddar cheese", "replacement": "eggs",
                      "reason": ""}]
+
+
+class TestUSDALive:
+    """Found once a real USDA key was configured."""
+
+    def test_query_drops_parentheses_that_usda_rejects(self):
+        from pantry.clients.usda import clean_query
+        assert clean_query("Cooked Jasmine Rice (chilled)") == "Cooked Jasmine Rice"
+        assert clean_query("chicken breast, cubed") == "chicken breast"
+        assert clean_query("(note only)") == ""
+
+    def test_search_url_has_no_parentheses(self, monkeypatch):
+        import pantry.clients.usda as usda
+
+        seen = []
+
+        class Resp:
+            def json(self):
+                return {"foods": []}
+
+        monkeypatch.setattr(usda, "http_request",
+                            lambda method, url, **kw: seen.append(url) or Resp())
+        usda.USDAClient("k").search_foods("Cooked Jasmine Rice (chilled)")
+        assert "%28" not in seen[0] and "(" not in seen[0]
+
+    def test_energy_falls_back_to_atwater(self):
+        from pantry.clients.usda import USDAClient
+        food = {"foodNutrients": [
+            {"nutrient": {"number": "958"}, "amount": 32.0},
+            {"nutrient": {"number": "203"}, "amount": 1.8},
+        ]}
+        assert USDAClient("k")._extract_macros(food)["energy_kcal"] == 32.0
+
+    def test_branded_hit_without_kcal_is_skipped(self):
+        from pantry.verify import compute_macro_totals
+
+        class USDA:
+            def search_foods(self, name, page_size=5):
+                return [{"fdc_id": 1, "data_type": "Branded"},
+                        {"fdc_id": 2, "data_type": "Survey (FNDDS)"}]
+
+            def food_nutrients(self, fdc_id):
+                if fdc_id == 1:
+                    return {"energy_kcal": None, "protein_g": None,
+                            "carbs_g": None, "fat_g": None}
+                return {"energy_kcal": 32.0, "protein_g": 1.8,
+                        "carbs_g": 7.3, "fat_g": 0.2}
+
+        out = compute_macro_totals(
+            [{"name": "green onions", "quantity_g": 100}], 1, USDA())
+        assert out["errors"] == []
+        assert out["total"]["energy_kcal"] == pytest.approx(32.0)
+
+
+@pytest.mark.parametrize("name,fdc", [
+    ("Large Eggs", 171287),               # not the 571 kcal branded "EGGS"
+    ("white rice", 168877),               # raw: recipes give uncooked weight
+    ("Cooked Jasmine Rice (chilled)", 168878),
+    ("Scallions (Green Onions)", 170005),
+    ("cooking oil", 172336),              # search returned plantain
+    ("bell pepper", None),                # never black pepper
+    ("Toasted Sesame Oil", None),         # unknown -> search fallback
+])
+def test_common_ingredients_use_exact_usda_entries(name, fdc):
+    from pantry.verify import common_fdc_id
+    assert common_fdc_id(name) == fdc
+
+
+def test_common_ingredient_skips_search():
+    from pantry.verify import compute_macro_totals
+
+    class USDA:
+        def search_foods(self, *a, **k):
+            raise AssertionError("search should not run for eggs")
+
+        def food_nutrients(self, fdc_id):
+            assert fdc_id == 171287
+            return {"energy_kcal": 143.0, "protein_g": 12.6,
+                    "carbs_g": 0.7, "fat_g": 9.5}
+
+    out = compute_macro_totals([{"name": "eggs", "quantity_g": 200}], 2, USDA())
+    assert out["per_serving"]["energy_kcal"] == pytest.approx(143.0)

@@ -45,7 +45,8 @@ class FakeUSDA:
     def food_nutrients(self, fdc_id):
         if self.missing_key:
             raise USDAMissingKeyError("no key")
-        if fdc_id in self.no_data_for:
+        # "*" = USDA has no macros for anything (exact entries included)
+        if fdc_id in self.no_data_for or "*" in self.no_data_for:
             return {"energy_kcal": None, "protein_g": None, "carbs_g": None, "fat_g": None}
         return dict(self.macros)
 
@@ -162,7 +163,7 @@ class TestMacroCheck:
         assert "7.5" in detail and "3.0" in detail and "protein" in detail
 
     def test_missing_usda_data_fails_naming_ingredient(self):
-        usda, kroger = make_clients(usda=FakeUSDA(no_data_for={42}))
+        usda, kroger = make_clients(usda=FakeUSDA(no_data_for={"*"}))
         report = verify_recipe(
             RECIPE, inventory=INVENTORY, staples=STAPLES,
             usda_client=usda, kroger_client=kroger)
