@@ -80,7 +80,9 @@ for which file goes with which tab). A tab whose photo is missing shows a
 gold gradient instead.
 
 - `home.jpg` (Home hero: dark kitchen with a wood island) and `cook.jpg`
-  (Cook Now: mezze board) were supplied by Jack Collins on 2026-11-30 from
+  (Cook Now: mezze board), plus crops of those two photos for the other
+  tabs (`inventory`, `plan`, `saved`, `settings` from the kitchen;
+  `reverse`, `targets` from the board), were supplied by Jack Collins on 2026-11-30 from
   **Adobe Stock** (free collection, per Jack). **Before submission, record
   each photo's Adobe Stock ID/URL here and confirm it was downloaded with a
   license (no watermark).**

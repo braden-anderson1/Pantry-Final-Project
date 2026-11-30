@@ -92,8 +92,16 @@ THEME = gr.themes.Base(
 SERIF = "'Playfair Display', 'Didot', 'Bodoni 72', Georgia, serif"
 
 CSS = """
+/* always reserve the scrollbar's space: otherwise switching between a long
+   and a short tab adds/removes the scrollbar and the whole page (tab bar
+   included) jumps sideways */
+html { overflow-y: scroll; scrollbar-gutter: stable; }
 .gradio-container { max-width: 1120px !important; margin: 0 auto !important;
-  padding-top: 18px !important; }
+  padding-top: 18px !important; width: 100% !important; }
+/* Gradio sizes the page to each tab's content, so a narrow tab (Help) made
+   the page narrower and the centred tab bar jumped. Fixed width instead. */
+.gradio-container > .main, .gradio-container .wrap.main, main.fillable,
+.gradio-container .contain, div[role="tabpanel"], .tabs { width: 100% !important; }
 body, .gradio-container { background:
   radial-gradient(1200px 500px at 85% -10%, rgba(207,184,124,0.18), transparent 60%),
   radial-gradient(900px 400px at -10% 10%, rgba(86,90,92,0.08), transparent 60%),
@@ -119,7 +127,7 @@ body, .gradio-container { background:
   padding: 6px 14px; font-size: .85rem; backdrop-filter: blur(6px); }
 
 /* per-tab photo banner (photo set inline; gradient when no photo) */
-.pantry-banner-photo { border-radius: 20px; overflow: hidden; min-height: 150px;
+.pantry-banner-photo { border-radius: 20px; overflow: hidden; min-height: 190px;
   padding: 30px 34px; display: flex; flex-direction: column; justify-content: center;
   background-color: #1a1814; background-position: center 55%;
   background-size: cover; background-repeat: no-repeat;
@@ -184,6 +192,49 @@ button.primary { font-weight: 700 !important; letter-spacing: .01em; }
 table, table *, .table-wrap, .cell-wrap, input, textarea {
   font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif !important; }
 th, th * { font-weight: 700 !important; color: #1C1B19; }
+/* readable text on lighter photo overlays */
+#pantry-hero h1, #pantry-hero p, .pantry-banner-photo h2, .pantry-banner-photo p {
+  text-shadow: 0 2px 14px rgba(0,0,0,0.55); }
+
+/* My Kitchen cards */
+.pk-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+.pk-chip { background: #fff; border: 1px solid rgba(0,0,0,0.08); border-radius: 999px;
+  padding: 6px 14px; font-size: .9rem; font-weight: 600; color: #1C1B19;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.04); }
+.pk-chip.pk-total { background: #111; color: GOLD; border-color: #111; }
+.pk-chip.pk-chip-urgent { background: #FDECEA; color: #9B2C2C; border-color: #F5C2BC; }
+.pk-group { font-family: SERIF; font-size: 1.2rem; margin: 18px 0 8px; color: #1C1B19; }
+.pk-group span { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: .8rem; color: DARKGRAY; background: #EFE9DC; border-radius: 999px;
+  padding: 2px 9px; margin-left: 6px; vertical-align: middle; }
+.pk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px; }
+.pk-card { background: #fff; border-radius: 16px; padding: 14px 16px 12px;
+  border-left: 5px solid #D9D4C7; box-shadow: 0 8px 22px rgba(0,0,0,0.06);
+  transition: transform .2s ease, box-shadow .2s ease; display: flex;
+  flex-direction: column; gap: 8px; }
+.pk-card:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(0,0,0,0.10); }
+.pk-card.pk-urgent { border-left-color: #D64545; }
+.pk-card.pk-soon { border-left-color: #E0A030; }
+.pk-card.pk-fresh { border-left-color: #6BA368; }
+.pk-name { font-weight: 700; font-size: 1rem; color: #1C1B19; line-height: 1.3; }
+.pk-row { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  flex-wrap: wrap; }
+.pk-qty { background: #F3ECD9; color: #5E4B1E; border-radius: 8px; padding: 3px 9px;
+  font-size: .85rem; font-weight: 600; }
+.pk-badge { border-radius: 999px; padding: 3px 10px; font-size: .8rem; font-weight: 700; }
+.pk-badge-urgent { background: #FDECEA; color: #9B2C2C; }
+.pk-badge-soon { background: #FFF4DE; color: #8A5A00; }
+.pk-badge-fresh { background: #E9F4E8; color: #2F6B2C; }
+.pk-badge-none { background: #F1F0ED; color: DARKGRAY; }
+.pk-meta { display: flex; justify-content: space-between; font-size: .78rem;
+  color: DARKGRAY; }
+.pk-empty { background: #fff; border-radius: 18px; padding: 28px; text-align: center;
+  color: DARKGRAY; box-shadow: 0 10px 26px rgba(0,0,0,0.05); line-height: 1.7; }
+
+/* editable tables: softer header and rows */
+.table-wrap { border-radius: 14px !important; overflow: hidden; }
+th { background: #F3ECD9 !important; }
 footer { display: none !important; }
 
 @keyframes pantryFade { from { opacity: 0; transform: translateY(8px); }
@@ -206,10 +257,11 @@ HEAD = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
         '<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:'
         'ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">')
 
-_OVERLAY = ("linear-gradient(100deg, rgba(0,0,0,0.86) 0%, "
-            "rgba(0,0,0,0.60) 45%, rgba(0,0,0,0.18) 100%)")
-_BANNER_OVERLAY = ("linear-gradient(90deg, rgba(0,0,0,0.82) 0%, "
-                   "rgba(0,0,0,0.48) 55%, rgba(0,0,0,0.08) 100%)")
+# Dark only behind the text (left); the photo shows clearly on the right.
+_OVERLAY = ("linear-gradient(100deg, rgba(0,0,0,0.80) 0%, "
+            "rgba(0,0,0,0.45) 42%, rgba(0,0,0,0.0) 75%)")
+_BANNER_OVERLAY = ("linear-gradient(90deg, rgba(0,0,0,0.78) 0%, "
+                   "rgba(0,0,0,0.40) 40%, rgba(0,0,0,0.0) 70%)")
 
 
 def _bg(url: str, overlay: str) -> str:
@@ -356,12 +408,86 @@ def empty_editor() -> pd.DataFrame:
     return pd.DataFrame(columns=EDITOR_HEADERS)
 
 
-def inventory_df(items: list[dict]) -> pd.DataFrame:
-    """Confirmed items with capitalized column titles and values."""
-    df = pd.DataFrame(items, columns=INVENTORY_COLUMNS)
-    for col in ("storage", "source"):
-        df[col] = df[col].map(lambda v: str(v).title() if isinstance(v, str) else v)
-    return df.rename(columns=dict(zip(INVENTORY_COLUMNS, INVENTORY_HEADERS)))
+
+# -- My Kitchen cards -------------------------------------------------------------
+
+STORAGE_GROUPS = [("fridge", "🧊 Fridge"), ("freezer", "❄️ Freezer"),
+                  ("pantry", "🥫 Pantry"), (None, "📦 Other")]
+
+
+def _amount(item) -> str:
+    qty = item.get("quantity")
+    try:
+        qty_txt = f"{float(qty):g}" if qty not in (None, "") else ""
+    except (TypeError, ValueError):
+        qty_txt = str(qty)
+    return f"{qty_txt} {item.get('unit') or ''}".strip() or "Amount not set"
+
+
+def _freshness(days) -> tuple[str, str]:
+    """(css class, label) for a days-left badge."""
+    if days is None:
+        return "none", "No date"
+    days = int(days)
+    if days <= 0:
+        return "urgent", "⏳ Use today"
+    if days <= 2:
+        return "urgent", f"⏳ {days} day{'s' if days != 1 else ''} left"
+    if days <= 5:
+        return "soon", f"🕒 {days} days left"
+    return "fresh", f"🌿 {days} days left"
+
+
+def kitchen_cards_html(items: list[dict]) -> str:
+    """The confirmed inventory as cards grouped by storage, soonest first."""
+    import html
+
+    if not items:
+        return ('<div class="pk-empty">🧺 <b>Your kitchen is empty.</b><br>'
+                "Snap a photo or add items above, then save them here.</div>")
+    soon = sum(1 for i in items if i.get("days_left") is not None
+               and int(i["days_left"]) <= 2)
+    groups = {key: [] for key, _ in STORAGE_GROUPS}
+    for item in items:
+        where = str(item.get("storage") or "").lower()
+        groups[where if where in groups else None].append(item)
+    chips = [f'<span class="pk-chip pk-total">{len(items)} item(s)</span>']
+    chips += [f'<span class="pk-chip">{label} {len(groups[key])}</span>'
+              for key, label in STORAGE_GROUPS if groups[key]]
+    if soon:
+        chips.append(f'<span class="pk-chip pk-chip-urgent">⏳ {soon} to use '
+                     "soon</span>")
+    out = ['<div class="pk-summary">' + "".join(chips) + "</div>"]
+    for key, label in STORAGE_GROUPS:
+        group = sorted(groups[key], key=lambda i: (
+            i.get("days_left") is None, i.get("days_left") or 0,
+            str(i.get("name", "")).lower()))
+        if not group:
+            continue
+        out.append(f'<h4 class="pk-group">{label} <span>{len(group)}</span></h4>'
+                   '<div class="pk-grid">')
+        for item in group:
+            cls, badge = _freshness(item.get("days_left"))
+            name = str(item.get("name") or "")
+            name = name[:1].upper() + name[1:]
+            source = ("📸 Scanned" if item.get("source") == "scan"
+                      else "✍️ Added")
+            out.append(
+                f'<div class="pk-card pk-{cls}">'
+                f'<div class="pk-name">{html.escape(name)}</div>'
+                f'<div class="pk-row"><span class="pk-qty">'
+                f'{html.escape(_amount(item))}</span>'
+                f'<span class="pk-badge pk-badge-{cls}">{badge}</span></div>'
+                f'<div class="pk-meta">{source}<span>ID {item.get("id")}</span>'
+                "</div></div>")
+        out.append("</div>")
+    return "".join(out)
+
+
+def remove_choices(items: list[dict]) -> list[tuple[str, str]]:
+    """(label, item id) pairs for the remove picker."""
+    return [(f"{i.get('name')} · {_amount(i)} (ID {i.get('id')})", str(i["id"]))
+            for i in items]
 
 
 # -- Home tab ------------------------------------------------------------------
@@ -465,17 +591,16 @@ def _inventory_tab(app, app_state) -> None:
         scan_status = gr.Markdown("")
 
         section("🧺 My Kitchen")
-        intro("Everything Pantry cooks with. Click rows to select them "
-              "(click again to unselect).")
-        inv_table = gr.Dataframe(
-            headers=INVENTORY_HEADERS,
-            interactive=False,
-            label="Confirmed Items",
-        )
-        with gr.Row():
-            remove_inv_btn = gr.Button("🗑️ Remove Selected", size="sm")
+        intro("Everything Pantry cooks with, grouped by where it's stored. "
+              "Items that spoil soonest come first.")
+        inv_table = gr.HTML(kitchen_cards_html([]))
+        with gr.Row(equal_height=True):
+            remove_pick = gr.Dropdown(
+                choices=[], multiselect=True, scale=4,
+                label="Choose Items to Remove")
+            remove_inv_btn = gr.Button("🗑️ Remove", size="sm", scale=1)
             clear_inv_btn = gr.Button("🧹 Clear Everything", size="sm",
-                                      variant="stop")
+                                      variant="stop", scale=1)
         inv_status = gr.Markdown("")
 
         with gr.Accordion("🧂 Pantry Staples (Always Available)", open=False):
@@ -491,10 +616,12 @@ def _inventory_tab(app, app_state) -> None:
 
         # -- wiring ---------------------------------------------------------
         sel_state = gr.State(value=[])
-        inv_sel_state = gr.State(value=[])
 
-        def refresh_inventory() -> pd.DataFrame:
-            return inventory_df(app_state.db.list_items())
+        def refresh_inventory():
+            """(cards HTML, remove-picker update) for the current kitchen."""
+            items = app_state.db.list_items()
+            return (kitchen_cards_html(items),
+                    gr.update(choices=remove_choices(items), value=[]))
 
         def do_scan(paths, current_df, selected):
             if not paths:
@@ -539,33 +666,25 @@ def _inventory_tab(app, app_state) -> None:
                 msg += f" Skipped {skipped} empty row(s)."
             if saved == 0:
                 msg += " Add or edit rows first."
-            return empty_editor(), msg, refresh_inventory(), []
+            return (empty_editor(), msg, *refresh_inventory(), [])
 
-        def do_remove_inventory(selected_rows, table_df):
-            # Delete by the id shown in the clicked row, not by position in a
-            # fresh DB read: the table on screen can be stale (another browser
-            # tab added or removed items), and then a position deletes the
-            # wrong item.
-            rows = sorted({int(i) for i in (selected_rows or [])})
+        def do_remove_inventory(selected_ids):
+            # The picker's values are item IDs, so removal can never hit the
+            # wrong item even if another browser tab changed the list.
             removed = 0
-            for i in rows:
-                if table_df is None or not 0 <= i < len(table_df):
-                    continue
+            for value in selected_ids or []:
                 try:
-                    row = table_df.iloc[i]
-                    item_id = int(row["ID"] if "ID" in row.index else row["id"])
-                except (KeyError, TypeError, ValueError):
+                    app_state.db.delete_item(int(value))
+                except (TypeError, ValueError):
                     continue
-                app_state.db.delete_item(item_id)
                 removed += 1
-            # indices refer to the OLD table -> always reset the selection
-            return (refresh_inventory(),
-                    f"Removed {removed} item(s)." if removed else "Select items to remove.",
-                    [])
+            msg = (f"🗑️ Removed {removed} item(s)." if removed else
+                   "Choose items to remove first.")
+            return (*refresh_inventory(), msg)
 
         def do_clear_inventory():
             app_state.db.clear_items()
-            return refresh_inventory(), "Inventory cleared.", []
+            return (*refresh_inventory(), "🧹 Kitchen cleared.")
 
         def do_save_staples(text):
             app_state.db.set_staples(parse_staples_text(text))
@@ -583,14 +702,14 @@ def _inventory_tab(app, app_state) -> None:
         clear_btn.click(lambda: (empty_editor(), []), None,
                         [editor, sel_state])
         confirm_btn.click(do_confirm, [editor],
-                          [editor, scan_status, inv_table, sel_state])
-        inv_table.select(on_editor_select, [inv_sel_state], [inv_sel_state])
-        remove_inv_btn.click(do_remove_inventory, [inv_sel_state, inv_table],
-                             [inv_table, inv_status, inv_sel_state])
+                          [editor, scan_status, inv_table, remove_pick,
+                           sel_state])
+        remove_inv_btn.click(do_remove_inventory, [remove_pick],
+                             [inv_table, remove_pick, inv_status])
         clear_inv_btn.click(do_clear_inventory, None,
-                            [inv_table, inv_status, inv_sel_state])
+                            [inv_table, remove_pick, inv_status])
         staples_btn.click(do_save_staples, [staples_box], [staples_status])
-        app.load(lambda: refresh_inventory(), None, [inv_table])
+        app.load(refresh_inventory, None, [inv_table, remove_pick])
         # the staples box was only filled when the server started, so a new
         # browser tab showed (and Save re-wrote) an out-of-date list
         app.load(refresh_staples_box, None, [staples_box])

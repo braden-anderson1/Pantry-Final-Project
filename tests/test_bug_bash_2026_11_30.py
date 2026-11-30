@@ -349,3 +349,32 @@ def test_meal_plan_regenerates_a_repeated_dish(db, monkeypatch):
     _, _, entries = fn(2, 0, False, True)
     assert [e["recipe"]["title"] for e in entries] == ["Egg Skillet", "Egg Fried Rice"]
     assert seen[-1] == ["Egg Skillet (made with eggs)"]
+
+
+# -- My Kitchen cards --------------------------------------------------------------
+
+def test_kitchen_cards_group_by_storage_soonest_first():
+    from pantry.ui import kitchen_cards_html
+    html = kitchen_cards_html([
+        {"id": 1, "name": "milk", "quantity": 1, "unit": "carton",
+         "days_left": 5, "storage": "fridge", "source": "scan"},
+        {"id": 2, "name": "ground beef", "quantity": 1, "unit": "lb",
+         "days_left": 1, "storage": "fridge", "source": "manual"},
+        {"id": 3, "name": "rice", "quantity": 2, "unit": "kg",
+         "days_left": None, "storage": "pantry", "source": "scan"},
+        {"id": 4, "name": "<b>odd</b>", "quantity": None, "unit": None,
+         "days_left": 30, "storage": None, "source": "scan"},
+    ])
+    assert html.index("🧊 Fridge") < html.index("🥫 Pantry") < html.index("📦 Other")
+    assert html.index("Ground beef") < html.index("Milk")  # spoils sooner
+    assert "⏳ 1 day left" in html and "🕒 5 days left" in html
+    assert "No date" in html and "⏳ 1 to use soon" in html
+    assert "&lt;b&gt;odd&lt;/b&gt;" in html and "<b>odd</b>" not in html
+    assert "Amount not set" in html and "ID 2" in html
+
+
+def test_empty_kitchen_card_and_remove_choices():
+    from pantry.ui import kitchen_cards_html, remove_choices
+    assert "Your kitchen is empty" in kitchen_cards_html([])
+    assert remove_choices([{"id": 7, "name": "eggs", "quantity": 12,
+                            "unit": "each"}]) == [("eggs · 12 each (ID 7)", "7")]
