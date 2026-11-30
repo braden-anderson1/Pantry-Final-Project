@@ -31,9 +31,29 @@ from pantry.clients.base import MissingKeyError
 from pantry.clients.kroger import KrogerError
 from pantry.clients.usda import USDAError, USDAMissingKeyError
 from pantry.matching import canonical_of, match_all, normalize_name
-from pantry.units import prorated_cost
+from pantry.units import prorated_cost, to_grams
 
 MACRO_FIELDS = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
+
+# Slack on the "do you have enough?" check: count items (eggs, onions) are
+# converted with typical weights, so allow a little over the estimate.
+STOCK_SLACK = 1.10
+
+
+def stock_grams(inventory_items) -> dict[str, float | None]:
+    """Grams on hand per inventory name (duplicate rows summed).
+
+    None means at least one row for that name has no convertible amount
+    (blank quantity or a unit like "jar"), so the amount is unknown and is
+    never guessed.
+    """
+    stock: dict[str, float | None] = {}
+    for item in inventory_items or []:
+        name = item["name"]
+        grams = to_grams(name, item.get("quantity"), item.get("unit"))
+        prev = stock.get(name, 0.0)
+        stock[name] = None if grams is None or prev is None else prev + grams
+    return stock
 
 
 @dataclass
@@ -96,7 +116,13 @@ COMMON_FDC_IDS = {
 
 
 def common_fdc_id(name) -> int | None:
-    """USDA FDC id for a common ingredient, or None to fall back to search."""
+    """USDA FDC id for a common ingredient, or None to fall back to search.
+
+    quantity_g is defined as the UNCOOKED weight (the recipe prompt says so),
+    so plain names map to raw entries. Free-text notes are deliberately not
+    read: live, "uncooked; cooked weight approx. 250 g" would trip a keyword
+    check. Only an explicit "cooked ..." name selects a cooked entry.
+    """
     key = normalize_name(name)
     if "cooked" in str(name).lower() and "uncooked" not in str(name).lower():
         hit = COMMON_FDC_IDS.get(f"cooked {key}")
@@ -206,12 +232,17 @@ def verify_recipe(
     location_id: str | None = None,
     attempts: int = 1,
     allow_to_buy: bool = False,
+    inventory_items: list[dict] | None = None,
 ) -> VerifyReport:
     """Run the three checks.
 
     ``allow_to_buy``: ingredients missing from the inventory are recorded in
     ``report.to_buy`` instead of failing the inventory check (meal plans and
     cheaper swaps are purchase proposals). They must still be priced.
+
+    ``inventory_items``: full inventory rows (name/quantity/unit). When given
+    and ``allow_to_buy`` is False, the inventory check also fails if the
+    recipe uses more of an item than you have (when that amount is known).
     """
     ingredients = recipe.get("ingredients", []) or []
     names = [str(i.get("name", "")).strip() for i in ingredients]
@@ -251,6 +282,26 @@ def verify_recipe(
                     )
             elif result.matched_name in staples:
                 staple_matched.add(name)
+        if inventory_items and not allow_to_buy:
+            # Do you have ENOUGH? Sum what the recipe uses per inventory item.
+            stock = stock_grams(inventory_items)
+            used: dict[str, float] = {}
+            for ing, name, result in zip(ingredients, names, results):
+                if not name or not result.matched or name in staple_matched:
+                    continue
+                try:
+                    grams = float(ing.get("quantity_g") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(grams) and grams > 0:
+                    used[result.matched_name] = (
+                        used.get(result.matched_name, 0.0) + grams)
+            for item_name, grams in used.items():
+                have = stock.get(item_name)
+                if have is not None and grams > have * STOCK_SLACK:
+                    inventory_check.detail.append(
+                        f"recipe uses {grams:g} g of '{item_name}' but you "
+                        f"only have about {have:.0f} g")
     if inventory_check.detail:
         inventory_check.status = "failed"
         errors.extend(inventory_check.detail)

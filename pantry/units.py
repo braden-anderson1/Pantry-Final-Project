@@ -16,7 +16,21 @@ UNIT_FACTORS = {
     "ml": 1.0, "milliliter": 1.0, "milliliters": 1.0,
     "l": 1000.0, "liter": 1000.0, "liters": 1000.0,
     "litre": 1000.0, "litres": 1000.0,
+    # US mass units
+    "oz": 28.3495, "ounce": 28.3495, "ounces": 28.3495,
+    "lb": 453.592, "lbs": 453.592, "pound": 453.592, "pounds": 453.592,
+    # US volume units (density of water, like ml above)
+    "fl oz": 29.5735, "fl. oz": 29.5735, "floz": 29.5735,
+    "cup": 236.588, "cups": 236.588, "c": 236.588,
+    "tbsp": 14.7868, "tablespoon": 14.7868, "tablespoons": 14.7868,
+    "tsp": 4.92892, "teaspoon": 4.92892, "teaspoons": 4.92892,
+    "pt": 473.176, "pint": 473.176, "pints": 473.176,
+    "qt": 946.353, "quart": 946.353, "quarts": 946.353,
+    "gal": 3785.41, "gallon": 3785.41, "gallons": 3785.41,
 }
+
+# "a dozen eggs" = 12 single items
+DOZEN_UNITS = {"dozen", "dz", "doz"}
 
 # typical grams per single item (countable units) — documented estimates
 EACH_GRAMS = {
@@ -77,9 +91,12 @@ def to_grams(name: str, quantity, unit: str | None) -> float | None:
         return None
     if qty < 0:
         return None
-    unit = (unit or "").strip().lower()
+    unit = " ".join((unit or "").strip().lower().split())
     if unit in UNIT_FACTORS:
         return qty * UNIT_FACTORS[unit]
+    if unit in DOZEN_UNITS:
+        qty *= 12
+        unit = "each"
     if unit in COUNT_UNITS:
         per = _each_grams_for(name)
         if per is not None:

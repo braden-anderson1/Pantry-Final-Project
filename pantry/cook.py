@@ -81,13 +81,23 @@ def _ingredient_block(items, use_soon: bool) -> str:
         # None (unknown expiry) sorts AFTER known days-left in use-soon mode
         return (days is None, days if days is not None else 10**9)
 
+    from pantry.units import to_grams
+
     ordered = sorted(items, key=sort_key)
     lines = []
     for item in ordered:
         name = item["name"]
         days = item.get("days_left")
         when = f" (use within {days} days)" if use_soon and days is not None else ""
-        lines.append(f"- {name}{when}")
+        grams = to_grams(name, item.get("quantity"), item.get("unit"))
+        if grams is not None:
+            amount = f" — about {grams:.0f} g available"
+        elif item.get("quantity") not in (None, ""):
+            amount = (f" — {float(item['quantity']):g} "
+                      f"{item.get('unit') or ''}".rstrip() + " available")
+        else:
+            amount = ""
+        lines.append(f"- {name}{amount}{when}")
     return "\n".join(lines)
 
 
@@ -165,12 +175,21 @@ def build_cook_prompt(
         "- Every ingredient name MUST be one of the available ingredients or "
         "staples (exact names, e.g. 'whole milk', 'eggs')."
     )
+    amount_rule = (
+        "- If you need more than the amount available, the rest will go on "
+        "the shopping list."
+        if allow_to_buy else
+        "- NEVER use more of an ingredient than the amount available."
+    )
     parts += [
         "",
         "Requirements:",
         name_rule,
+        amount_rule,
         "- EVERY ingredient has a quantity in GRAMS as quantity_g (yes, even "
         "eggs and spices).",
+        "- quantity_g is the UNCOOKED weight as bought (e.g. dry rice, raw "
+        "chicken), not the cooked weight.",
         "- servings is the number of servings; ingredients are totals for the "
         "whole recipe, not per serving.",
         "- Respond with JSON only: {title, servings, ingredients: "
@@ -275,23 +294,27 @@ def generate_recipe(
         )
         report = _verify(clients, recipe, inventory_names, staples,
                          macro_targets, budget, attempt,
-                         allow_to_buy=allow_to_buy)
+                         allow_to_buy=allow_to_buy, inventory_items=items)
         reports.append(report)
         if report.passed:
             break
-        if any(check.status == "unavailable" for check in report.checks.values()):
-            break  # Regenerating ingredients cannot restore verification services.
+        fixable = _fixable_errors(report)
+        if not fixable:
+            # Only "unavailable" checks are left (missing key, no store ZIP,
+            # service down): regenerating cannot fix configuration.
+            break
         # Portion-size correction is exact math: rescale grams to the energy
         # target and re-verify before asking the model to try again.
-        if macro_targets:
+        if macro_targets and report.macros:
             scaled = scale_to_targets(recipe, report.macros or {},
                                       macro_targets)
             scaled_report = _verify(clients, scaled, inventory_names, staples,
                                     macro_targets, budget, attempt,
-                                    allow_to_buy=allow_to_buy)
+                                    allow_to_buy=allow_to_buy,
+                                    inventory_items=items)
             if scaled_report.passed:
                 return scaled, [*reports, scaled_report]
-        feedback = "\n".join(f"- {e}" for e in report.errors)
+        feedback = "\n".join(f"- {e}" for e in fixable)
         if macro_targets:
             feedback += (
                 "\n- Rule: a passing recipe must satisfy ALL macro targets "
@@ -339,7 +362,10 @@ def revise_recipe(
         f"({{title, servings, ingredients: [{{name, quantity_g, note?}}], "
         "instructions}}). Use ONLY ingredients from the available list: "
         f"{', '.join(inventory_names)} plus staples ({', '.join(staples)}). "
-        "Keep every quantity in grams for the whole recipe.\n\n"
+        "Never use more of an ingredient than this list says is available:\n"
+        f"{_ingredient_block(items, False)}\n"
+        "Keep every quantity in grams (uncooked weight) for the whole recipe."
+        "\n\n"
         f"Recipe: {recipe}\n\nInstruction: {instruction}"
     )
     reports: list[VerifyReport] = []
@@ -350,13 +376,15 @@ def revise_recipe(
             temperature=0.3,
         )
         report = _verify(clients, revised, inventory_names, staples,
-                         macro_targets, budget, attempt)
+                         macro_targets, budget, attempt,
+                         inventory_items=items)
         reports.append(report)
         if report.passed:
             return revised, reports
-        if any(check.status == "unavailable" for check in report.checks.values()):
+        fixable = _fixable_errors(report)
+        if not fixable:
             return revised, reports
-        feedback = "\n".join(f"- {e}" for e in report.errors)
+        feedback = "\n".join(f"- {e}" for e in fixable)
         prompt += f"\n\nYour previous revision failed: {feedback}. Fix it."
     return revised, reports  # noqa: F821  (defined in the loop)
 
@@ -455,9 +483,18 @@ def format_report_markdown(report) -> str:
     return "\n".join(lines)
 
 
+def _fixable_errors(report) -> list[str]:
+    """Errors the model can fix by rewriting the recipe: only checks that
+    FAILED. "Unavailable" checks (missing key, no store ZIP, service down)
+    are configuration problems no regeneration can repair."""
+    return [d for check in report.checks.values()
+            if check.status == "failed" for d in check.detail]
+
+
 def _verify(clients, recipe, inventory_names, staples,
             macro_targets, budget, attempt, *,
-            allow_to_buy: bool = False) -> VerifyReport:
+            allow_to_buy: bool = False,
+            inventory_items: list[dict] | None = None) -> VerifyReport:
     return verify_recipe(
         recipe,
         inventory=inventory_names,
@@ -469,4 +506,5 @@ def _verify(clients, recipe, inventory_names, staples,
         budget=budget,
         attempts=attempt,
         allow_to_buy=allow_to_buy,
+        inventory_items=inventory_items,
     )

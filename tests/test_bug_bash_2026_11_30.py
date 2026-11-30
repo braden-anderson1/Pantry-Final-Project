@@ -1,0 +1,176 @@
+"""Regressions for the 2026-11-30 bug bash (see docs/BUG_LOG.md).
+
+1. US units (lb, oz, cups, ...) in the inventory counted as zero.
+2. Cook Now ignored how MUCH of each item you have.
+3. Invented ingredients were not regenerated when USDA/Kroger were
+   unavailable (missing key, no store ZIP).
+4. Recipes gave cooked weights that were priced/macro'd as raw.
+
+No network: USDA/Kroger are None ("unavailable"), the model is a fake.
+"""
+from types import SimpleNamespace
+
+import pytest
+
+from pantry.cook import build_cook_prompt, generate_recipe, revise_recipe
+from pantry.grocery import build_shopping_list
+from pantry.units import to_grams
+from pantry.verify import verify_recipe
+
+STAPLES = ["salt", "black pepper", "cooking oil", "water"]
+
+
+# -- 1. US units ---------------------------------------------------------------
+
+@pytest.mark.parametrize("name,qty,unit,expected", [
+    ("chicken breast", 2, "lb", 907.184),
+    ("ground beef", 1, "lbs", 453.592),
+    ("cheddar cheese", 8, "oz", 226.796),
+    ("milk", 1, "gallon", 3785.41),
+    ("milk", 2, "cups", 473.176),
+    ("olive oil", 3, "tbsp", 44.3604),
+    ("vanilla", 2, "tsp", 9.85784),
+    ("orange juice", 16, "fl oz", 473.176),
+    ("cream", 1, "Pint", 473.176),
+    ("eggs", 1, "dozen", 600.0),
+])
+def test_us_units_convert_to_grams(name, qty, unit, expected):
+    assert to_grams(name, qty, unit) == pytest.approx(expected, rel=1e-4)
+
+
+@pytest.mark.parametrize("unit", ["jar", "container", "package", "tub"])
+def test_vague_units_stay_unknown(unit):
+    assert to_grams("peanut butter", 1, unit) is None
+
+
+def test_shopping_list_subtracts_us_unit_inventory():
+    inventory = [{"name": "chicken breast", "quantity": 2, "unit": "lb"},
+                 {"name": "cheddar cheese", "quantity": 8, "unit": "oz"}]
+    recipes = [{"ingredients": [{"name": "chicken breast", "quantity_g": 300},
+                                {"name": "cheddar cheese", "quantity_g": 50}]}]
+    out = build_shopping_list(recipes, inventory, STAPLES)
+    assert out["kept"] == {}  # you already own enough of both
+
+
+# -- 2. Cook Now respects amounts ------------------------------------------------
+
+INVENTORY = [
+    {"name": "chicken breast", "quantity": 100, "unit": "g", "days_left": 2},
+    {"name": "spinach", "quantity": 30, "unit": "g", "days_left": 1},
+    {"name": "eggs", "quantity": 2, "unit": "each", "days_left": 9},
+    {"name": "peanut butter", "quantity": 1, "unit": "jar", "days_left": None},
+]
+NAMES = [i["name"] for i in INVENTORY]
+
+
+def _recipe(*ingredients):
+    return {"title": "t", "servings": 1, "instructions": ["cook"],
+            "ingredients": [{"name": n, "quantity_g": g} for n, g in ingredients]}
+
+
+def _verify(recipe, **kw):
+    return verify_recipe(recipe, inventory=NAMES, staples=STAPLES,
+                         usda_client=None, kroger_client=None,
+                         inventory_items=INVENTORY, **kw)
+
+
+def test_using_more_than_you_have_fails_inventory_check():
+    report = _verify(_recipe(("chicken breast", 300), ("spinach", 150)))
+    check = report.checks["inventory"]
+    assert check.status == "failed"
+    assert any("300 g of 'chicken breast'" in d and "about 100 g" in d
+               for d in check.detail)
+    assert any("'spinach'" in d for d in check.detail)
+
+
+def test_within_stock_passes_inventory_check():
+    # 105 g is inside the 10% slack; eggs: 2 x 50 g; salt is a staple.
+    report = _verify(_recipe(("chicken breast", 105), ("eggs", 100),
+                             ("salt", 500)))
+    assert report.checks["inventory"].status == "ok"
+
+
+def test_unknown_amount_is_not_guessed():
+    report = _verify(_recipe(("peanut butter", 400)))
+    assert report.checks["inventory"].status == "ok"
+
+
+def test_meal_plans_may_use_more_than_stock():
+    report = _verify(_recipe(("chicken breast", 900)), allow_to_buy=True)
+    assert report.checks["inventory"].status == "ok"
+
+
+def test_prompt_shows_amounts_and_the_rule():
+    prompt = build_cook_prompt(INVENTORY, STAPLES)
+    assert "chicken breast — about 100 g available" in prompt
+    assert "peanut butter — 1 jar available" in prompt
+    assert "NEVER use more of an ingredient than the amount available" in prompt
+
+
+# -- 3. Retry fixable failures even when services are unavailable ---------------
+
+class FakeQwen:
+    def __init__(self, *recipes):
+        self.recipes = list(recipes)
+        self.prompts = []
+
+    def chat_json(self, messages, **_kw):
+        self.prompts.append(messages[-1]["content"])
+        return self.recipes[min(len(self.prompts), len(self.recipes)) - 1]
+
+
+def _clients(qwen):
+    # usda/kroger None -> macros and price are "unavailable"
+    return SimpleNamespace(qwen=qwen, usda=None, kroger=None, embeddings=None)
+
+
+@pytest.fixture
+def stocked_db(db):
+    db.add_items(INVENTORY)
+    return db
+
+
+def test_invented_ingredient_is_retried_without_usda_or_kroger(stocked_db):
+    qwen = FakeQwen(_recipe(("chicken breast", 100), ("saffron", 1)),
+                    _recipe(("chicken breast", 100)))
+    recipe, reports = generate_recipe(_clients(qwen), stocked_db)
+    assert len(qwen.prompts) == 2
+    assert [i["name"] for i in recipe["ingredients"]] == ["chicken breast"]
+    assert reports[-1].checks["inventory"].status == "ok"
+    # the model is only told what it can fix, not "set USDA_API_KEY"
+    assert "saffron" in qwen.prompts[1]
+    assert "USDA_API_KEY" not in qwen.prompts[1]
+    assert not reports[-1].passed  # still UNVERIFIED: macros/price unavailable
+
+
+def test_too_much_of_an_item_is_retried(stocked_db):
+    qwen = FakeQwen(_recipe(("chicken breast", 300)),
+                    _recipe(("chicken breast", 100)))
+    recipe, _ = generate_recipe(_clients(qwen), stocked_db)
+    assert len(qwen.prompts) == 2
+    assert "only have about 100 g" in qwen.prompts[1]
+    assert recipe["ingredients"][0]["quantity_g"] == 100
+
+
+def test_only_unavailable_checks_stop_after_one_attempt(stocked_db):
+    qwen = FakeQwen(_recipe(("chicken breast", 100)))
+    _, reports = generate_recipe(_clients(qwen), stocked_db)
+    assert len(qwen.prompts) == 1
+    assert len(reports) == 1
+
+
+def test_revise_retries_fixable_failures(stocked_db):
+    qwen = FakeQwen(_recipe(("chicken breast", 100), ("saffron", 1)),
+                    _recipe(("chicken breast", 100)))
+    revised, reports = revise_recipe(_clients(qwen), stocked_db,
+                                     _recipe(("chicken breast", 100)),
+                                     "add something")
+    assert len(qwen.prompts) == 2
+    assert reports[-1].checks["inventory"].status == "ok"
+
+
+# -- 4. Uncooked weights ----------------------------------------------------------
+
+def test_prompt_defines_quantity_as_uncooked_weight():
+    prompt = build_cook_prompt(INVENTORY, STAPLES)
+    assert "UNCOOKED weight" in prompt
