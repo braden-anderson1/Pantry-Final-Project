@@ -189,8 +189,8 @@ class PantryDB:
 
     def get_targets(self) -> dict:
         """Targets in verify_recipe format ({macro: value, tolerance_pct})
-        or {} when unset/disabled. Daily targets are applied per serving at
-        recipe level; the daily total is checked across a plan (Milestone 8)."""
+        or {} when unset/disabled. Daily targets are split evenly across
+        MEALS_PER_DAY meals, so each recipe serving aims at one meal's share."""
         raw = self.get_setting("macro_targets")
         if not raw:
             return {}
@@ -201,6 +201,11 @@ class PantryDB:
         if stored.get("mode") in (None, "none"):
             return {}
         values = {k: float(v) for k, v in stored.get("values", {}).items() if v}
+        if stored.get("mode") == "daily":
+            from pantry.targets import MEALS_PER_DAY
+            values = {k: round(v / MEALS_PER_DAY, 1) for k, v in values.items()}
+        if not values:
+            return {}
         values["tolerance_pct"] = float(stored.get("tolerance_pct", 10.0))
         return values
 
@@ -242,7 +247,8 @@ class PantryDB:
     def list_plans(self) -> list[dict]:
         with self._lock:
             rows = self._con.execute(
-                "SELECT id, name, recipes_json, reports_json, created_at FROM plans "
+                "SELECT id, name, recipes_json, reports_json, "
+                "datetime(created_at, 'localtime') AS created_at FROM plans "
                 "ORDER BY id DESC"
             ).fetchall()
         return [{"id": r["id"], "name": r["name"],
@@ -253,7 +259,8 @@ class PantryDB:
     def get_plan(self, plan_id: int) -> dict | None:
         with self._lock:
             row = self._con.execute(
-                "SELECT id, name, recipes_json, reports_json, created_at FROM plans "
+                "SELECT id, name, recipes_json, reports_json, "
+                "datetime(created_at, 'localtime') AS created_at FROM plans "
                 "WHERE id = ?", (plan_id,)
             ).fetchone()
         if row is None:

@@ -39,7 +39,9 @@ class TestAppStructure:
         from pantry.targets import MacroTargets, daily_targets
         t = daily_targets(calories=600, protein=30, carbs=50, fat=20, tolerance=10)
         assert isinstance(t, MacroTargets)
-        assert t.as_verify_kwargs()["macro_targets"]["protein_g"] == 30
+        # daily values are split across MEALS_PER_DAY (3) meals per serving
+        assert t.as_verify_kwargs()["macro_targets"]["protein_g"] == 10
+        assert t.as_verify_kwargs()["macro_targets"]["energy_kcal"] == 200
         assert t.as_verify_kwargs()["macro_targets"]["tolerance_pct"] == 10
 
 

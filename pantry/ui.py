@@ -38,6 +38,24 @@ VISION_UNAVAILABLE = (
     "missing or unreachable — check class-endpoints.txt and your connection.)"
 )
 NO_PHOTOS = "Please upload at least one photo first."
+EDITOR_DATATYPES = ["str", "number", "str", "number", "str"]
+
+
+def friendly_error(action: str, exc: Exception) -> str:
+    """Say what actually went wrong instead of blaming the vision service.
+
+    Service errors carry already-redacted, human-readable messages."""
+    from pantry.clients.base import MissingKeyError, ServiceError
+    from pantry.config import ClassEndpointsError
+
+    if isinstance(exc, (ClassEndpointsError,)):
+        return "⚠️ " + VISION_UNAVAILABLE
+    if isinstance(exc, MissingKeyError):
+        return f"⚠️ Could not {action}: {exc} (see README → Setup)."
+    if isinstance(exc, ServiceError):
+        return f"⚠️ Could not {action} — a service did not respond: {exc}"
+    return (f"⚠️ Could not {action} because of an unexpected error "
+            f"({type(exc).__name__}). Please try again.")
 
 
 # -- pure helpers ------------------------------------------------------------
@@ -113,6 +131,7 @@ def _inventory_tab(app, app_state) -> None:
         editor = gr.Dataframe(
             value=empty_editor(),
             headers=EDITOR_COLUMNS,
+            datatype=EDITOR_DATATYPES,  # numbers must be typeable
             interactive=True,
             label="Scan results — edit, add, or delete before confirming",
         )
@@ -120,6 +139,8 @@ def _inventory_tab(app, app_state) -> None:
         scan_status = gr.Markdown("")
 
         gr.Markdown("## Your inventory (confirmed)")
+        gr.Markdown("_Click rows to select them (click again to unselect), "
+                    "then use the Remove buttons._")
         inv_table = gr.Dataframe(
             headers=INVENTORY_COLUMNS,
             interactive=False,
@@ -152,27 +173,28 @@ def _inventory_tab(app, app_state) -> None:
                 app_state.db.list_items(), columns=INVENTORY_COLUMNS
             )
 
-        def do_scan(paths, current_df):
+        def do_scan(paths, current_df, selected):
             if not paths:
-                return current_df, NO_PHOTOS
+                return current_df, NO_PHOTOS, selected
             if app_state.clients is None:
-                return current_df, VISION_UNAVAILABLE
+                return current_df, VISION_UNAVAILABLE, selected
             try:
                 candidates = scan_images(app_state.clients, paths)
                 new_df = candidates_to_df(candidates)
                 msg = (f"Found {len(candidates)} item(s) in {len(paths)} "
                        "photo(s). Edit below, then confirm.")
-                return new_df, msg
+                return new_df, msg, []  # new rows -> old selection is stale
             except ScanError as exc:
-                return current_df, f"⚠️ {exc}"
+                return current_df, f"⚠️ {exc}", selected
             except Exception as exc:  # network/model errors -> recoverable
-                return current_df, (
-                    "⚠️ Could not reach the vision service, please try again "
-                    f"({type(exc).__name__}). Your photos were not changed."
-                )
+                return current_df, friendly_error("scan the photos", exc), selected
 
         def do_add_row(current_df):
-            row = pd.DataFrame([{c: None for c in EDITOR_COLUMNS}])
+            row = pd.DataFrame([{"name": "", "quantity": None, "unit": "",
+                                 "days_left": None, "storage": ""}],
+                               columns=EDITOR_COLUMNS)
+            if current_df is None or len(current_df) == 0:
+                return row
             return pd.concat([current_df, row], ignore_index=True)
 
         def do_remove_selected(current_df, selected):
@@ -183,7 +205,8 @@ def _inventory_tab(app, app_state) -> None:
             return current_df, []
 
         def on_editor_select(evt: gr.SelectData, selected):
-            return sorted(set(selected or []) | set(selected_indices(evt)))
+            # clicking a selected row again unselects it
+            return sorted(set(selected or []) ^ set(selected_indices(evt)))
 
         def do_confirm(editor_df):
             rows = df_to_rows(editor_df)
@@ -193,7 +216,7 @@ def _inventory_tab(app, app_state) -> None:
                 msg += f" Skipped {skipped} empty row(s)."
             if saved == 0:
                 msg += " Add or edit rows first."
-            return empty_editor(), msg, refresh_inventory()
+            return empty_editor(), msg, refresh_inventory(), []
 
         def do_remove_inventory(selected_ids):
             ids = sorted({int(i) for i in (selected_ids or [])}, reverse=True)
@@ -203,12 +226,14 @@ def _inventory_tab(app, app_state) -> None:
                 if 0 <= i < len(items):
                     app_state.db.delete_item(items[i]["id"])
                     removed += 1
+            # indices refer to the OLD table -> always reset the selection
             return (refresh_inventory(),
-                    f"Removed {removed} item(s)." if removed else "Select items to remove.")
+                    f"Removed {removed} item(s)." if removed else "Select items to remove.",
+                    [])
 
         def do_clear_inventory():
             app_state.db.clear_items()
-            return refresh_inventory(), "Inventory cleared."
+            return refresh_inventory(), "Inventory cleared.", []
 
         def do_save_staples(text):
             app_state.db.set_staples(parse_staples_text(text))
@@ -217,7 +242,8 @@ def _inventory_tab(app, app_state) -> None:
         def refresh_staples_box():
             return ", ".join(app_state.db.get_staples())
 
-        scan_btn.click(do_scan, [upload, editor], [editor, scan_status])
+        scan_btn.click(do_scan, [upload, editor, sel_state],
+                       [editor, scan_status, sel_state])
         editor.select(on_editor_select, [sel_state], [sel_state])
         add_row_btn.click(do_add_row, [editor], [editor])
         remove_btn.click(do_remove_selected, [editor, sel_state],
@@ -225,19 +251,21 @@ def _inventory_tab(app, app_state) -> None:
         clear_btn.click(lambda: (empty_editor(), []), None,
                         [editor, sel_state])
         confirm_btn.click(do_confirm, [editor],
-                          [editor, scan_status, inv_table])
+                          [editor, scan_status, inv_table, sel_state])
         inv_table.select(on_editor_select, [inv_sel_state], [inv_sel_state])
-        remove_inv_btn.click(do_remove_inventory, [inv_sel_state],  # noqa: F821
-                             [inv_table, inv_status])
-        clear_inv_btn.click(do_clear_inventory, None, [inv_table, inv_status])
+        remove_inv_btn.click(do_remove_inventory, [inv_sel_state],
+                             [inv_table, inv_status, inv_sel_state])
+        clear_inv_btn.click(do_clear_inventory, None,
+                            [inv_table, inv_status, inv_sel_state])
         staples_btn.click(do_save_staples, [staples_box], [staples_status])
         app.load(lambda: refresh_inventory(), None, [inv_table])
 
 
-def format_recipe_markdown(recipe: dict, report) -> str:
+def format_recipe_markdown(recipe: dict, report, *,
+                           include_report: bool = True) -> str:
     """View helper — see pantry.cook (renderers live with the recipe logic)."""
     from pantry.cook import format_recipe_markdown as _f
-    return _f(recipe, report)
+    return _f(recipe, report, include_report=include_report)
 
 
 def format_report_markdown(report) -> str:
@@ -307,7 +335,8 @@ def _cook_tab(app, app_state) -> None:
 
         def do_generate(heat, soon):
             if app_state.clients is None:
-                return "⚠️ " + VISION_UNAVAILABLE, "_No recipe yet._", "", [], [], None
+                return ("⚠️ " + VISION_UNAVAILABLE, "_No recipe yet._", "",
+                        dropdown_update([]), dropdown_update([]), None)
             try:
                 recipe, reports = generate_recipe(
                     app_state.clients, app_state.db,
@@ -318,56 +347,63 @@ def _cook_tab(app, app_state) -> None:
                 msg = ("✅ Recipe generated." if report.passed else
                        f"⚠️ Recipe generated but **UNVERIFIED** after "
                        f"{len(reports)} attempt(s) — errors shown below.")
-                app_state.last_recipe = recipe
-                return (msg, format_recipe_markdown(recipe, report),
+                return (msg, format_recipe_markdown(recipe, report,
+                                                    include_report=False),
                         format_report_markdown(report),
                         dropdown_update(recipe_choices(recipe)),
                         dropdown_update(inventory_choices()), recipe)
             except CookNowError as exc:
-                return f"⚠️ {exc}", "_No recipe yet._", "", [], [], None
+                return (f"⚠️ {exc}", "_No recipe yet._", "",
+                        dropdown_update([]), dropdown_update([]), None)
             except Exception as exc:
-                return (f"⚠️ Could not reach the vision service, please try "
-                        f"again ({type(exc).__name__}).", "_No recipe yet._",
-                        "", [], [], None)
-        def do_substitute(ingredient, replacement, remove: bool):
-            if not app_state.last_recipe:
-                return "Load a recipe first.", "", ""
+                return (friendly_error("generate a recipe", exc),
+                        "_No recipe yet._", "",
+                        dropdown_update([]), dropdown_update([]), None)
+
+        def do_substitute(ingredient, replacement, remove: bool, current):
+            """Returns (status, recipe_md, report_md, ingredient dropdown,
+            replacement dropdown, recipe_state)."""
+            unchanged = (gr.update(), gr.update(), gr.update(), gr.update(),
+                         current)
+            if not current:
+                return ("Generate a recipe first.",) + unchanged
             if not ingredient:
-                return "Choose a recipe ingredient.", "", ""
+                return ("Choose a recipe ingredient.",) + unchanged
             if remove:
                 instruction = (f"Remove the ingredient '{ingredient}' from "
                                "the recipe and adjust quantities and "
                                "instructions so it still works.")
             else:
                 if not replacement:
-                    return "Choose a replacement from inventory (or use Remove).", "", ""
+                    return ("Choose a replacement from inventory (or use Remove).",) + unchanged
                 if replacement not in inventory_choices():
-                    return f"'{replacement}' is not in your inventory.", "", ""
+                    return (f"'{replacement}' is not in your inventory.",) + unchanged
                 instruction = (f"Replace the ingredient '{ingredient}' with "
                                f"'{replacement}' (an item you already have) "
                                "and adjust quantities and instructions.")
             try:
                 recipe, reports = revise_recipe(
-                    app_state.clients, app_state.db, app_state.last_recipe,
+                    app_state.clients, app_state.db, current,
                     instruction,
                     macro_targets=app_state.db.get_targets() or None,
                     budget=app_state.db.get_budget())
                 report = reports[-1]
-                app_state.last_recipe = recipe
                 msg = ("✅ Revised and verified." if report.passed else
                        "⚠️ Revision **UNVERIFIED** — errors below.")
-                return (msg, format_recipe_markdown(recipe, report),
-                        format_report_markdown(report))
+                return (msg, format_recipe_markdown(recipe, report,
+                                                    include_report=False),
+                        format_report_markdown(report),
+                        dropdown_update(recipe_choices(recipe)),
+                        dropdown_update(inventory_choices()), recipe)
             except Exception as exc:
-                return (f"⚠️ Could not revise the recipe, please try again "
-                        f"({type(exc).__name__}).", "", "")
+                return (friendly_error("revise the recipe", exc),) + unchanged
 
-        def do_suggest():
-            if not app_state.last_recipe:
-                return "Load a recipe first.", ""
+        def do_suggest(current):
+            if not current:
+                return "Generate a recipe first.", ""
             try:
                 subs = suggest_substitutes(app_state.clients, app_state.db,
-                                           app_state.last_recipe)
+                                           current)
                 if not subs:
                     return "", "_No sensible substitutes found in your inventory._"
                 lines = ["**Suggested substitutes (from your inventory):**", ""]
@@ -377,42 +413,55 @@ def _cook_tab(app, app_state) -> None:
                         f"{s['reason']}")
                 return "", "\n".join(lines)
             except Exception as exc:
-                return (f"⚠️ Could not suggest substitutes, please try again "
-                        f"({type(exc).__name__}).", "")
+                return friendly_error("suggest substitutes", exc), ""
 
-        def do_swaps():
-            if not app_state.last_recipe:
-                return "Load a recipe first."
+        def do_swaps(current):
+            if not current:
+                return "Generate a recipe first."
+            from pantry.budget import SwapsUnavailable, cheaper_swaps
             try:
-                from pantry.budget import cheaper_swaps
+                rejected = []
                 swaps = cheaper_swaps(
-                    app_state.clients, app_state.db, app_state.last_recipe,
-                    macro_targets=app_state.db.get_targets() or None)
-                if not swaps:
-                    return "_No verified cheaper swaps found — the recipe " \
-                           "may already be the economical choice._"
-                lines = ["**Cheaper swaps (each re-verified for macros & ",
-                         "price):**", ""]
-                for s in swaps:
-                    lines.append(
-                        f"- **{s['ingredient']}** → **{s['replacement']}** — "
-                        f"save ${s['savings']:.2f} ({s['reason']})")
+                    app_state.clients, app_state.db, current,
+                    macro_targets=app_state.db.get_targets() or None,
+                    rejected=rejected)
+                if swaps:
+                    lines = ["**Cheaper swaps (each re-verified: macros kept "
+                             "within tolerance, price checked at your store):**",
+                             ""]
+                    for s in swaps:
+                        lines.append(
+                            f"- **{s['ingredient']}** → **{s['replacement']}** — "
+                            f"save ${s['savings']:.2f} ({s['reason']})")
+                else:
+                    lines = ["_No verified cheaper swaps found — the recipe "
+                             "may already be the economical choice._"]
+                # Show the work: what was proposed and why it didn't qualify
+                if rejected:
+                    lines += ["", "**Checked and rejected:**", ""]
+                    for r in rejected:
+                        lines.append(f"- {r['ingredient']} → "
+                                     f"{r['replacement']}: {r['why']}")
                 return "\n".join(lines)
+            except SwapsUnavailable as exc:
+                return ("⚠️ Can't check for cheaper swaps — prices are "
+                        f"unavailable. {exc}")
             except Exception as exc:
-                return (f"⚠️ Could not check cheaper swaps, please try again "
-                        f"({type(exc).__name__}).")
+                return friendly_error("check cheaper swaps", exc)
 
         generate_btn.click(do_generate, [heat_slider, use_soon],
                            [status, recipe_md, report_md, sub_ingredient,
                             sub_replacement, recipe_state])
-        swap_btn.click(lambda i, r: do_substitute(i, r, False),
-                       [sub_ingredient, sub_replacement],
-                       [sub_status, recipe_md, report_md])
-        remove_btn.click(lambda i: do_substitute(i, None, True),
-                         [sub_ingredient],
-                         [sub_status, recipe_md, report_md])
-        suggest_btn.click(do_suggest, None, [sub_status, subs_md])
-        swaps_btn.click(do_swaps, None, [swaps_md])
+        sub_outputs = [sub_status, recipe_md, report_md, sub_ingredient,
+                       sub_replacement, recipe_state]
+        swap_btn.click(lambda i, r, cur: do_substitute(i, r, False, cur),
+                       [sub_ingredient, sub_replacement, recipe_state],
+                       sub_outputs)
+        remove_btn.click(lambda i, cur: do_substitute(i, None, True, cur),
+                         [sub_ingredient, recipe_state],
+                         sub_outputs)
+        suggest_btn.click(do_suggest, [recipe_state], [sub_status, subs_md])
+        swaps_btn.click(do_swaps, [recipe_state], [swaps_md])
 
 
 # -- Reverse Engineer tab -----------------------------------------------------
@@ -460,7 +509,7 @@ def _reverse_tab(app, app_state) -> None:
                 comp_text = (
                     "**Against your inventory**\n"
                     + have_lines
-                    + "\n"
+                    + "\n\n"  # blank line, or markdown folds it into the list
                     + to_buy_list(comparison)
                 )
                 msg = ("✅ Done." if report.passed else
@@ -468,8 +517,8 @@ def _reverse_tab(app, app_state) -> None:
                        f"macros/prices — errors below.")
                 return msg, dish_text, format_recipe_markdown(out["recipe"], report), comp_text
             except Exception as exc:
-                return (f"⚠️ Could not reverse engineer the photo, please try "
-                        f"again ({type(exc).__name__}).", "", "_No recipe yet._", "")
+                return (friendly_error("reverse engineer the photo", exc), "",
+                        "_No recipe yet._", "")
 
         rev_btn.click(do_reverse, [upload],
                       [status, dish_md, recipe_md, comparison_md])
@@ -525,6 +574,8 @@ def _targets_tab(app, app_state) -> None:
                 "verification layer fails the recipe if macros/serving miss "
                 "these targets. Macros always come from USDA data."
             )
+            gr.Markdown("_Daily targets are split evenly across 3 meals: "
+                        "each recipe serving aims at one third of the day._")
             mode = gr.Radio(["disabled", "per meal", "daily"],
                             value=initial_targets[0], label="Target mode")
             with gr.Row():
@@ -615,6 +666,10 @@ def _plan_tab(app, app_state):
             plan_heat = gr.Slider(minimum=0, maximum=5, step=1, value=1,
                                   label="Spiciness")
             plan_soon = gr.Checkbox(value=False, label="Use-it-soon mode")
+            plan_buy = gr.Checkbox(
+                value=True,
+                label="Allow a few new ingredients to buy (fills the "
+                      "shopping list)")
         plan_btn = gr.Button("Generate meal plan", variant="primary")
         plan_status = gr.Markdown("")
         plan_md = gr.Markdown("_No plan yet._")
@@ -622,21 +677,32 @@ def _plan_tab(app, app_state):
         list_md = gr.Markdown("")
         plan_state = gr.State(value=[])  # list of {recipe, report}
 
-        def do_plan(days_n, heat, soon):
+        def do_plan(days_n, heat, soon, allow_buy=True):
             if app_state.clients is None:
                 return "⚠️ " + VISION_UNAVAILABLE, "_No plan yet._", []
             if not app_state.db.list_items():
                 return ("⚠️ Your inventory is empty — add items in the "
                         "Inventory tab first.", "_No plan yet._", [])
             entries = []
+            failure = None
             for i in range(int(days_n)):
-                recipe, reports = generate_recipe(
-                    app_state.clients, app_state.db,
-                    heat=int(heat or 0), use_soon=bool(soon),
-                    macro_targets=app_state.db.get_targets() or None,
-                    budget=app_state.db.get_budget(),
-                )
+                try:
+                    recipe, reports = generate_recipe(
+                        app_state.clients, app_state.db,
+                        heat=int(heat or 0), use_soon=bool(soon),
+                        macro_targets=app_state.db.get_targets() or None,
+                        budget=app_state.db.get_budget(),
+                        # different meal each day
+                        avoid_titles=[e["recipe"].get("title", "")
+                                      for e in entries],
+                        allow_to_buy=bool(allow_buy),
+                    )
+                except Exception as exc:  # keep the days already generated
+                    failure = friendly_error(f"generate day {i + 1}", exc)
+                    break
                 entries.append({"recipe": recipe, "report": reports[-1]})
+            if not entries:
+                return failure or "⚠️ No meals generated.", "_No plan yet._", []
             from dataclasses import asdict
             app_state.db.save_plan(
                 [e["recipe"] for e in entries], name=f"Plan ({len(entries)} days)",
@@ -651,34 +717,45 @@ def _plan_tab(app, app_state):
                 lines.append(
                     f"{i}. **{r.get('title')}** ({r.get('servings')} "
                     f"serving(s)) {badge}{cost}")
-            return ("✅ Plan saved." if all(e["report"].passed for e in entries)
-                    else "⚠️ Plan saved, but some recipes are UNVERIFIED — "
-                         "see badges; the shopping list will still be built "
-                         "from them."), "\n".join(lines), entries
+            if failure:
+                status_msg = (f"{failure} Saved the {len(entries)} day(s) "
+                              "generated so far.")
+            elif all(e["report"].passed for e in entries):
+                status_msg = "✅ Plan saved."
+            else:
+                status_msg = ("⚠️ Plan saved, but some recipes are UNVERIFIED — "
+                              "see badges; the shopping list will still be "
+                              "built from them.")
+            return status_msg, "\n".join(lines), entries
 
-        def do_list():
-            plans = app_state.db.list_plans()
-            if not plans:
-                return "Generate a meal plan first."
-            recipes = plans[0]["recipes"]
+        def do_list(entries=None):
+            if entries:  # this session's plan
+                recipes = [e["recipe"] for e in entries]
+            else:
+                plans = app_state.db.list_plans()
+                if not plans:
+                    return "Generate a meal plan first."
+                recipes = plans[0]["recipes"]
+            clients = app_state.clients
             result = build_shopping_list(
                 recipes,
                 app_state.db.list_items(),
                 app_state.db.get_staples(),
-                embeddings=(getattr(app_state.clients, "embeddings", None)
-                            if app_state.clients else None),
+                embeddings=getattr(clients, "embeddings", None) if clients else None,
+                qwen=getattr(clients, "qwen", None) if clients else None,
             )
             header = (
                 f"**Shopping list** — {len(result['kept'])} line(s) after "
                 f"merging {len(result['needs'])} ingredient needs and "
                 f"subtracting your inventory "
-                f"({len(result['covered'])} fully covered)."
+                f"({len(result['needs']) - len(result['kept'])} fully covered)."
             )
             return header + "\n" + "\n".join(result["list"])
 
-        plan_event = plan_btn.click(do_plan, [days, plan_heat, plan_soon],
-                       [plan_status, plan_md, plan_state])
-        list_btn.click(do_list, None, [list_md])
+        plan_event = plan_btn.click(do_plan,
+                                    [days, plan_heat, plan_soon, plan_buy],
+                                    [plan_status, plan_md, plan_state])
+        list_btn.click(do_list, [plan_state], [list_md])
         return plan_event
 
 
@@ -822,7 +899,6 @@ class AppState:
     def __init__(self, clients, db):
         self.clients = clients
         self.db = db
-        self.last_recipe: dict | None = None  # last generated/revised recipe
 
 
 def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:

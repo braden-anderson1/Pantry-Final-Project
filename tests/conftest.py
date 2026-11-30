@@ -65,9 +65,9 @@ def fake_settings(tmp_path, monkeypatch):
     from pantry.config import load_settings
 
     env_file = tmp_path / ".env"
-    env_file.write_text("".join(f"{k}={v}\n" for k, v in FAKE_ENV.items()))
+    env_file.write_text("".join(f"{k}={v}\n" for k, v in FAKE_ENV.items()), encoding="utf-8")
     endpoints = tmp_path / "class-endpoints.txt"
-    endpoints.write_text(FAKE_ENDPOINTS)
+    endpoints.write_text(FAKE_ENDPOINTS, encoding="utf-8")
     for name in ("USDA_API_KEY", "KROGER_CLIENT_ID", "KROGER_CLIENT_SECRET",
                  "KROGER_ZIP_CODE"):
         monkeypatch.delenv(name, raising=False)

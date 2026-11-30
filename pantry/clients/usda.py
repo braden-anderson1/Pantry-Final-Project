@@ -6,6 +6,7 @@ inventing numbers.
 """
 from __future__ import annotations
 
+import re
 from urllib.parse import quote
 
 from pantry.clients.base import HttpError, MissingKeyError, ServiceError, http_request
@@ -14,6 +15,17 @@ API_ROOT = "https://api.nal.usda.gov/fdc/v1"
 
 # USDA nutrient numbers -> our macro fields (per 100 g)
 NUTRIENT_IDS = {208: "energy_kcal", 203: "protein_g", 205: "carbs_g", 204: "fat_g"}
+# Foundation foods often report energy only as Atwater general/specific kcal.
+ENERGY_FALLBACK_IDS = (957, 958)
+
+
+def clean_query(query: str) -> str:
+    """USDA search returns HTTP 400 for parentheses, and LLM names carry notes
+    ("Cooked Jasmine Rice (chilled)", "chicken breast, cubed"). Keep only the
+    food itself; words like "cooked" stay because they change the macros."""
+    text = re.sub(r"\([^)]*\)", " ", str(query or "")).split(",")[0]
+    text = re.sub(r"[^\w\s'-]", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 SEARCH_TTL = 30 * 86400
 NUTRIENT_TTL = 90 * 86400
@@ -67,7 +79,10 @@ class USDAClient:
     def search_foods(self, query: str, page_size: int = 5) -> list[dict]:
         """Search foods by name; returns [{fdc_id, description, data_type, brand}]."""
         self._require_key()
-        key = f"search:{query.strip().lower()}"
+        query = clean_query(query)
+        if not query:
+            return []
+        key = f"search:{page_size}:{query.lower()}"
         if self.cache is not None:
             hit = self.cache.get_json("usda", key)
             if hit is not None:
@@ -108,6 +123,7 @@ class USDAClient:
         out: dict[str, float | None] = {
             "energy_kcal": None, "protein_g": None, "carbs_g": None, "fat_g": None,
         }
+        fallback_kcal = None
         for item in food.get("foodNutrients", []):
             if "nutrient" in item:
                 number = item["nutrient"].get("number")
@@ -117,7 +133,16 @@ class USDAClient:
                 amount = item.get("value")
             if number is None:
                 continue
-            field = NUTRIENT_IDS.get(int(number))
+            try:
+                number = int(float(number))
+            except (TypeError, ValueError):
+                continue
+            field = NUTRIENT_IDS.get(number)
             if field and amount is not None:
                 out[field] = float(amount)
+            elif (number in ENERGY_FALLBACK_IDS and amount is not None
+                  and fallback_kcal is None):
+                fallback_kcal = float(amount)
+        if out["energy_kcal"] is None:
+            out["energy_kcal"] = fallback_kcal
         return out

@@ -112,17 +112,66 @@ ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
+# Size / prep / state words the LLM puts in front of an ingredient. They do
+# not change WHAT the ingredient is, so "Large Eggs" is "eggs" and "cooked
+# jasmine rice" is "jasmine rice". Words that do change it (whole milk,
+# ground beef, frozen peas, green onions, white rice) are NOT listed.
+_DESCRIPTORS = {
+    "large", "medium", "small", "extra-large", "jumbo", "big",
+    "fresh", "freshly", "cooked", "uncooked", "raw", "chilled", "cold",
+    "warm", "leftover", "day-old", "chopped", "diced", "minced", "sliced",
+    "shredded", "grated", "beaten", "peeled", "boneless", "skinless",
+    "organic", "ripe",
+}
+_PARENS = re.compile(r"\([^)]*\)")
+
+
 def normalize_name(name) -> str:
     """Lowercase, collapse whitespace, and strip common plural 's'.
+
+    Also drops parenthetical notes ("Scallions (Green Onions)"), anything
+    after a comma ("chicken breast, cubed") and leading size/prep words
+    ("Large Eggs"), so LLM-styled names still match the inventory.
 
     Applied to BOTH sides before exact/alias comparison, so "egg" matches
     inventory "eggs" and vice versa.
     """
-    text = re.sub(r"\s+", " ", str(name or "")).strip().lower()
+    text = _PARENS.sub(" ", str(name or "")).split(",")[0]
+    text = re.sub(r"\s+", " ", text).strip().lower()
+    words = text.split(" ")
+    while len(words) > 1 and words[0] in _DESCRIPTORS:
+        words.pop(0)
+    text = " ".join(words)
+    # "-oes" (tomatoes, potatoes) and "-ies" (berries, cherries) plurals
+    if len(text) > 4 and text.endswith("oes") and not text.endswith("shoes"):
+        return text[:-2]
+    # "-ies" -> "-y" (berries -> berry); singular "-ie" words get the same
+    # spelling so cookie/cookies and veggie/veggies still compare equal.
+    if len(text) > 4 and text.endswith("ies"):
+        return text[:-3] + "y"
+    if len(text) > 3 and text.endswith("ie"):
+        return text[:-2] + "y"
     if (text.endswith("s") and not text.endswith(("ss", "us"))
             and len(text) > 3 and " " not in text[-3:]):
         text = text[:-1]
     return text
+
+
+def lexical_conflict(a, b) -> bool:
+    """True when two names share a word but name different things.
+
+    Embeddings score "white pepper" ~ "white rice" above the threshold
+    because of the shared word; a shared modifier with a different head noun
+    ("chicken thigh" vs "chicken breast") is never the same ingredient. A
+    name contained in the other ("cheddar" / "cheddar cheese") is allowed.
+    """
+    ta, tb = normalize_name(a).split(), normalize_name(b).split()
+    if not ta or not tb:
+        return False
+    sa, sb = set(ta), set(tb)
+    if sa <= sb or sb <= sa:
+        return False
+    return bool(sa & sb) and ta[-1] != tb[-1]
 
 
 def cosine(a, b) -> float:
@@ -162,18 +211,39 @@ def _alias_reverse_map() -> dict[str, str]:
 _ALIAS_REVERSE = _alias_reverse_map()
 
 
-def _exact_or_alias(norm: str, norm_available: dict, norm_staples: dict) -> tuple | None:
+def _canonical_map(names) -> dict:
+    """{canonical-or-normalized name: original name} for alias lookups, so
+    an inventory entry stored under ANY synonym is found by any other."""
+    out: dict = {}
+    for n in names:
+        norm = normalize_name(n)
+        out.setdefault(_canon_norm(norm), n)
+    return out
+
+
+def _canon_norm(norm: str) -> str:
+    canonical = _ALIAS_REVERSE.get(norm)
+    return normalize_name(canonical) if canonical else norm
+
+
+def _exact_or_alias(norm: str, norm_available: dict, norm_staples: dict,
+                    canon_available: dict | None = None,
+                    canon_staples: dict | None = None) -> tuple | None:
     if norm in norm_available:
         return norm_available[norm], "exact"
     if norm in norm_staples:
         return norm_staples[norm], "exact"
-    canonical = _ALIAS_REVERSE.get(norm)
-    if canonical:
-        canonical_norm = normalize_name(canonical)
-        if canonical_norm in norm_available:
-            return norm_available[canonical_norm], "alias"
-        if canonical_norm in norm_staples:
-            return norm_staples[canonical_norm], "alias"
+    if norm not in _ALIAS_REVERSE:
+        return None
+    # Both sides are reduced to their canonical name, so "green onions" in a
+    # recipe finds "scallions" in the inventory and vice versa.
+    canonical_norm = _canon_norm(norm)
+    for canon_map, norm_map in ((canon_available, norm_available),
+                                (canon_staples, norm_staples)):
+        if canon_map is None:
+            canon_map = _canonical_map(norm_map.values())
+        if canonical_norm in canon_map:
+            return canon_map[canonical_norm], "alias"
     return None
 
 
@@ -198,13 +268,16 @@ def match_ingredient(
     norm = normalize_name(name)
     norm_available = {normalize_name(a): a for a in available}
     norm_staples = {normalize_name(s): s for s in staples}
-    hit = _exact_or_alias(norm, norm_available, norm_staples)
+    hit = _exact_or_alias(norm, norm_available, norm_staples,
+                          _canonical_map(available), _canonical_map(staples))
     if hit:
         return MatchResult(True, hit[0], hit[1])
     if embeddings and available:
         vecs = embeddings.embed([name, *available])
         best_name, best_sim = None, 0.0
         for av_name, av_vec in zip(available, vecs[1:]):
+            if lexical_conflict(name, av_name):
+                continue
             sim = cosine(vecs[0], av_vec)
             if sim > best_sim:
                 best_name, best_sim = av_name, sim
@@ -232,8 +305,11 @@ def match_all(
     results: list[MatchResult | None] = []
     unmatched_idx: list[int] = []
     unmatched_names: list[str] = []
+    canon_available = _canonical_map(available)
+    canon_staples = _canonical_map(staples)
     for q in queries:
-        hit = _exact_or_alias(normalize_name(q), norm_available, norm_staples)
+        hit = _exact_or_alias(normalize_name(q), norm_available, norm_staples,
+                              canon_available, canon_staples)
         if hit:
             results.append(MatchResult(True, hit[0], hit[1]))
         else:
@@ -246,6 +322,8 @@ def match_all(
         for pos, i in enumerate(unmatched_idx):
             best_name, best_sim = None, 0.0
             for av_name, av_vec in zip(available, vecs[n_unmatched:]):
+                if lexical_conflict(unmatched_names[pos], av_name):
+                    continue
                 sim = cosine(vecs[pos], av_vec)
                 if sim > best_sim:
                     best_name, best_sim = av_name, sim

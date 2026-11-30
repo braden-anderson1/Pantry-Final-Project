@@ -28,14 +28,19 @@ nutrition database, and real prices, regenerating anything that fails.
    with grams, compared against your inventory (have / missing / to-buy).
 4. **Macros** — calories, protein, carbs, fat per serving computed from USDA
    FoodData Central (per 100 g × grams). LLM macro claims are never shown as
-   facts. Daily or per-meal targets with tolerance constrain generation.
-5. **Grocery planning** — 1–7 days of meals → one shopping list: duplicates
-   merged (aliases included), units normalized, what the inventory already
-   covers subtracted, grouped by store section (produce, dairy, meat, …).
+   facts. Per-meal targets, or daily targets split across 3 meals, with
+   tolerance constrain generation.
+5. **Grocery planning** — 1–7 days of different meals (optionally adding a
+   few ingredients to buy) → one shopping list: duplicates merged (aliases
+   included), units normalized, what the inventory already covers
+   subtracted, grouped by store section (keyword table first, the LLM places
+   anything it can't).
    A hard drop-check guarantees nothing silently vanishes.
-6. **Budget** — per-recipe and per-plan cost from Kroger Products API prices
-   at your store (ZIP lookup), over-budget flags, and cheaper swaps proposed
-   by the LLM that are each re-verified for macros and price.
+6. **Budget** — per-recipe cost from Kroger Products API prices at your
+   store (ZIP lookup), pro-rated to the grams actually used, plus the
+   out-of-pocket cost of anything to buy; over-budget flags; cheaper swaps
+   proposed by the LLM, each re-verified to be cheaper AND to keep the
+   macros (your targets, or the original recipe's macros within 15%).
 7. **Verification layer** — every generated recipe is checked against
    inventory (exact/alias match, then Nemotron embeddings with a documented
    threshold), USDA macros, and Kroger prices. Failures regenerate with the
@@ -97,6 +102,18 @@ python3.11 -m venv .venv
 .venv/bin/pip install -r requirements.txt   # pinned
 ```
 
+On **Windows** (PowerShell):
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python run.py
+```
+
+> **Graders:** USDA and Kroger are not class APIs. Test keys are provided via
+> Canvas (never in this repo). Without them every recipe is honestly labelled
+> **UNVERIFIED** (macros/prices "unavailable"); everything else still works.
+
 ### Get the free keys (no paid services)
 
 1. **USDA FoodData Central** — sign up at
@@ -148,7 +165,8 @@ Then open **http://127.0.0.1:7860** in your browser. Full walkthrough:
 ## Tests
 
 - Unit/integration suite (mocked external services, no network, no real
-  keys): `.venv/bin/pytest -q` → 175+ tests.
+  keys): `.venv/bin/pytest -q` → 320 tests (Windows:
+  `.venv\Scripts\python -m pytest -q`).
 - LIVE smoke test (real class endpoints + USDA + Kroger; prints no secrets;
   skip services whose keys are missing): `.venv/bin/python scripts/smoke_test.py 80202`.
 - Credential sweep (must print OK before any hand-off):

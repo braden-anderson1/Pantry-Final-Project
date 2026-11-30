@@ -52,13 +52,13 @@ def clean_env(monkeypatch):
 def write_fake_env(tmp_path, values=None):
     path = tmp_path / ".env"
     values = values or FAKE_ENV
-    path.write_text("".join(f"{k}={v}\n" for k, v in values.items()))
+    path.write_text("".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
     return path
 
 
 def write_fake_endpoints(tmp_path, text=FAKE_ENDPOINTS):
     path = tmp_path / "class-endpoints.txt"
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     return path
 
 

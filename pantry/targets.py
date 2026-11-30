@@ -1,15 +1,19 @@
 """Macro targets: daily or per-meal values with tolerance.
 
 Stored in SQLite (settings table) as {mode, values, tolerance_pct} and
-converted to verify_recipe's macro_targets shape at use time. Daily targets
-constrain each recipe per serving at generation time; the daily total across
-a meal plan is checked in Milestone 8.
+converted to verify_recipe's macro_targets shape at use time. Per-meal
+targets apply to each serving as-is; daily targets are divided by
+MEALS_PER_DAY so each serving aims at one meal's share of the day.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 MACRO_KEYS = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
+
+# Daily targets are split evenly over this many meals; each recipe serving
+# is one meal.
+MEALS_PER_DAY = 3
 
 
 @dataclass
@@ -23,6 +27,8 @@ class MacroTargets:
         if self.mode == "none":
             return {"macro_targets": None}
         values = {k: float(v) for k, v in self.values.items() if v}
+        if self.mode == "daily":
+            values = {k: round(v / MEALS_PER_DAY, 1) for k, v in values.items()}
         if not values:
             return {"macro_targets": None}
         values["tolerance_pct"] = float(self.tolerance_pct)

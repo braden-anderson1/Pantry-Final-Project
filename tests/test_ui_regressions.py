@@ -50,7 +50,6 @@ def test_revisions_keep_saved_constraints(db, monkeypatch, remove):
     app = build_ui(SimpleNamespace(kroger=SimpleNamespace(zip_code=None)), db)
     recipe = {'title': 'Rice', 'servings': 1, 'ingredients': [{'name': 'rice', 'quantity_g': 100}],
               'instructions': ['Boil rice.']}
-    app._pantry_state.last_recipe = recipe
     received = {}
     def revise(clients, database, old, instruction, **kwargs):
         received.update(kwargs)
@@ -58,10 +57,12 @@ def test_revisions_keep_saved_constraints(db, monkeypatch, remove):
                               [], 1, {}, 1, [])
         return recipe, [report]
     monkeypatch.setattr('pantry.ui.revise_recipe', revise)
-    inputs_n = 1 if remove else 2
+    # Swap/Remove read the per-session recipe from gr.State (last input)
+    inputs_n = 2 if remove else 3
     fn = next(f for f in app.fns.values() if f.name == '<lambda>' and len(f.inputs) == inputs_n
               and getattr(f.inputs[0], 'label', '') == 'Recipe ingredient')
-    fn.fn('rice') if remove else fn.fn('rice', 'rice')
+    out = fn.fn('rice', recipe) if remove else fn.fn('rice', 'rice', recipe)
+    assert out[-1] == recipe  # revised recipe goes back into the session state
     assert received['macro_targets'] == db.get_targets()
     assert received['budget'] == db.get_budget()
 
