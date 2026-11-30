@@ -115,8 +115,6 @@ body, .gradio-container { background:
   height: 100%; box-shadow: 0 18px 44px rgba(0,0,0,0.16); }
 #pantry-cookbook img { width: 100%; height: 100%; min-height: 300px;
   object-fit: cover; object-position: 42% center; display: block; }
-.pk-promise { padding: 12px 18px !important; }
-.pk-promise p { margin: 2px 0 !important; }
 #pantry-hero { position: relative; border-radius: 24px; overflow: hidden;
   min-height: 250px; padding: 44px 48px; display: flex; flex-direction: column;
   justify-content: flex-end; color: #fff;
@@ -136,6 +134,19 @@ body, .gradio-container { background:
 #pantry-hero a.pill:hover { background: rgba(207,184,124,0.30);
   border-color: GOLD; transform: translateY(-1px); }
 #pantry-hero a.pill .ext { opacity: .75; font-size: .8em; }
+.promise-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px; }
+a.promise-card { display: flex; flex-direction: column; gap: 8px; background: #fff;
+  text-align: left; align-items: flex-start;
+  border-radius: 18px; padding: 18px 20px; text-decoration: none; color: #1C1B19;
+  box-shadow: 0 10px 26px rgba(0,0,0,0.06); border-top: 4px solid transparent;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+a.promise-card:hover { transform: translateY(-3px); border-top-color: GOLD;
+  box-shadow: 0 16px 32px rgba(0,0,0,0.10); }
+a.promise-card b { font-size: 1.02rem; }
+a.promise-card span { font-size: .95rem; line-height: 1.5; color: #2b2a27; flex: 1; }
+a.promise-card em { font-style: normal; font-weight: 700; font-size: .85rem;
+  color: #7A6528; }
 .how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 14px; }
 .how-card { background: #fff; border-radius: 16px; padding: 16px 18px;
@@ -505,6 +516,32 @@ def _pill(label: str, target: str) -> str:
             f'{html.escape(label)} <span class="ext">↗</span></a>')
 
 
+# Home "How Pantry Keeps It Honest" cards: (title, text, How Pantry Works card)
+PROMISES = [
+    ("✅ Verified Recipes", "Every ingredient and amount is checked against "
+     "your kitchen before a recipe is verified.", "how-verified"),
+    ("🥦 Real Nutrition", "Calories and macros come from USDA FoodData "
+     "Central and Python math, never the AI's guess.", "how-nutrition"),
+    ("🛒 Real Kroger Prices", "Costs come from your nearest Kroger store, and "
+     "cheaper swaps are re-checked.", "how-prices"),
+    ("♻️ Less Food Waste", "Use What Spoils First cooks the oldest food "
+     "first, and I Cooked This keeps your kitchen list up to date.",
+     "how-waste"),
+]
+
+
+def promise_cards_html() -> str:
+    """The four promise cards; each opens its "How Pantry Works" card (with
+    the sources) on the Help tab, like the hero badges."""
+    import html
+    cards = "".join(
+        f'<a class="promise-card" href="#{target}" data-pantry-goto="{target}">'
+        f"<b>{html.escape(title)}</b><span>{html.escape(text)}</span>"
+        '<em>Learn more &amp; sources →</em></a>'
+        for title, text, target in PROMISES)
+    return f'<div class="promise-grid">{cards}</div>'
+
+
 def _ext(url: str, text: str) -> str:
     return (f'<a href="{url}" target="_blank" rel="noopener noreferrer">'
             f"{text} ↗</a>")
@@ -864,23 +901,7 @@ def _home_tab(app, app_state):
                     intro(text)
                     buttons.append((gr.Button(label, variant="primary"), target))
         section("✨ How Pantry Keeps It Honest")
-        promises = (
-            ("✅ Verified Recipes", "Every ingredient and amount is "
-             "checked against your kitchen before a recipe is "
-             "verified."),
-            ("🥦 Real Nutrition", "Calories and macros come from USDA "
-             "FoodData Central and Python math, never the AI's guess."),
-            ("🛒 Real Kroger Prices", "Costs come from your nearest "
-             "Kroger store, and cheaper swaps are re-checked."),
-            ("♻️ Less Food Waste", "Use What Spoils First cooks the "
-             "oldest food first, and I Cooked This keeps your kitchen "
-             "list up to date."),
-        )
-        with gr.Row(equal_height=True):
-            for title, text in promises:
-                with gr.Column(elem_classes=["pantry-card", "pk-promise"],
-                               min_width=200):
-                    gr.Markdown(f"**{title}**\n\n{text}")
+        gr.HTML(promise_cards_html())
         app.load(lambda: kitchen_snapshot(app_state.db), None, [snapshot])
     return buttons
 
