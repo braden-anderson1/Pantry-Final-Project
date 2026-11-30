@@ -29,3 +29,13 @@ Format: Bug (as observed) | How it was found | Fix (as applied)
 | Reverse Engineer said "you have" 1 egg for a 300 g egg recipe; retried 3x when a key was missing | Independent code scan | Quantity-aware have/short/to-buy ("buy 250 g more"); stops on unavailable checks |
 | Generic "Could not reach the vision service" for every error | Code review | Errors name the real cause (missing key, USDA/Kroger down, ...) |
 | 6 tests failed on Windows (files written in the OS default encoding) | Ran the suite on Windows | Tests write UTF-8 explicitly |
+| Embedding fallback matched "white pepper" to inventory "white rice" (shared word scored ≥ 0.92) | Live run against class Qwen + Nemotron | Embedding matches rejected when names share a word but differ in head noun ("chicken thigh" ≠ "chicken breast"); containment ("cheddar"/"cheddar cheese") still allowed |
+| LLM-styled names missed the inventory: "Large Eggs", "Scallions (Green Onions)" went on the to-buy list | Live run (Reverse Engineer) | Names drop parentheticals, text after a comma, and leading size/prep words before matching |
+| "6 count" eggs, "2 count" onions, "1 bunch" green onions treated as unknown → shopping list said to buy what you have | Live run (meal plan → shopping list) | count/ct/pcs units supported; per-item weight falls back to alias + head noun ("yellow onion" → onion); bunch weights table |
+| "Suggest substitutes" always errored: Qwen answers "nothing fits" with `replacement: null`, which failed the schema 3× | Clicked it in the live UI | Schemas (substitutes + cheaper swaps) accept null; null/self replacements dropped |
+| Cheaper swaps said "already the economical choice" when Kroger wasn't configured | Clicked it in the live UI | Reports that prices are unavailable and why |
+| Cook Now printed the verification report twice | Live UI | Recipe panel omits the report when it has its own panel |
+| Shopping list header counted partly-covered items as "fully covered" (4 lines + 10 covered of 11 needs) | Live UI | Fully covered = needs with no line left |
+| Shopping list said "reduces the 150 g you already have" (unclear) | Live UI | "need 250 g, you have 150 g" |
+| Saved-plan timestamps shown in UTC | Live UI | Shown in local time (stored as UTC) |
+| Reverse Engineer "🛒 To buy" ran onto the "You have" line | Live UI | Blank line between them |

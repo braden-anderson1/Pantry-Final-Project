@@ -44,8 +44,9 @@ SUBSTITUTE_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "ingredient": {"type": "string"},
-                    "replacement": {"type": "string"},
-                    "reason": {"type": "string"},
+                    # null = "nothing fits" (the model does this live)
+                    "replacement": {"type": ["string", "null"]},
+                    "reason": {"type": ["string", "null"]},
                 },
                 "required": ["ingredient", "replacement", "reason"],
             },
@@ -380,13 +381,16 @@ def suggest_substitutes(clients, db, recipe: dict) -> list[dict]:
     subs = []
     for s in data.get("substitutes", []):
         if (s.get("ingredient") and s.get("replacement")
-                and s["replacement"] in inventory_names):
-            subs.append(s)
+                and s["replacement"] in inventory_names
+                and s["replacement"] != s["ingredient"]):
+            subs.append({**s, "reason": s.get("reason") or ""})
     return subs
 
 
-def format_recipe_markdown(recipe: dict, report) -> str:
-    """Render a recipe + its verification report for the UI."""
+def format_recipe_markdown(recipe: dict, report, *,
+                           include_report: bool = True) -> str:
+    """Render a recipe (+ its verification report unless the caller shows
+    the report in its own panel, as Cook Now does)."""
     if not recipe:
         return "_No recipe yet._"
     title = recipe.get("title", "Untitled")
@@ -406,8 +410,9 @@ def format_recipe_markdown(recipe: dict, report) -> str:
         for i, step in enumerate(steps, 1):
             lines.append(f"{i}. {step}")
         lines.append("")
-    lines.append("---")
-    lines.append(format_report_markdown(report))
+    if include_report:
+        lines.append("---")
+        lines.append(format_report_markdown(report))
     return "\n".join(lines)
 
 

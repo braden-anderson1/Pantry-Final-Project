@@ -211,7 +211,8 @@ def build_shopping_list(
             grams = need["grams"]
             label = sorted(need["names"])[0]
             extra = (
-                f" (reduces the {need['covered_by']:g} g you already have)"
+                f" (need {grams + need['covered_by']:g} g, you have "
+                f"{need['covered_by']:g} g)"
                 if need.get("covered_by") else ""
             )
             lines.append(f"- {label} — {grams:g} g{extra}")

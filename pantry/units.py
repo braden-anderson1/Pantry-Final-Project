@@ -7,7 +7,7 @@ keeps the full need on the list instead of guessing.
 """
 from __future__ import annotations
 
-from pantry.matching import ALIASES, normalize_name
+from pantry.matching import ALIASES, canonical_of, normalize_name
 
 # volume/mass units -> grams per 1 unit (density of water for liquids)
 UNIT_FACTORS = {
@@ -29,16 +29,42 @@ EACH_GRAMS = {
 }
 
 
-def _each_grams_for(name: str) -> float | None:
+# typical grams per bunch — documented estimates
+BUNCH_GRAMS = {
+    "green onion": 100, "scallion": 100, "cilantro": 60, "parsley": 60,
+    "basil": 30, "mint": 30, "dill": 30, "kale": 250, "spinach": 300,
+    "baby spinach": 300, "asparagus": 450, "radish": 200, "carrot": 450,
+    "celery": 450, "chard": 300,
+}
+
+# unit spellings that mean "this many single items"
+COUNT_UNITS = {
+    "", "each", "ea", "piece", "pieces", "pc", "pcs", "whole", "item",
+    "items", "count", "ct", "unit", "units", "x", "large", "medium", "small",
+}
+BUNCH_UNITS = {"bunch", "bunches", "bn"}
+
+
+def _lookup(name: str, table: dict) -> float | None:
+    """Per-item grams: the name, its alias canonical and synonyms, then its
+    head noun ("yellow onion" -> "onion")."""
     key = normalize_name(name)
-    if key in EACH_GRAMS:
-        return EACH_GRAMS[key]
-    for canonical, synonyms in ALIASES.items():
-        if key == normalize_name(canonical) or key in {
-                normalize_name(s) for s in synonyms}:
-            base = normalize_name(canonical)
-            return EACH_GRAMS.get(base)
+    candidates = [key]
+    canonical = canonical_of(name)
+    if canonical:
+        candidates.append(canonical)
+        for raw_canonical, synonyms in ALIASES.items():
+            if normalize_name(raw_canonical) == canonical:
+                candidates += [normalize_name(s) for s in synonyms]
+    candidates.append(key.split(" ")[-1])
+    for cand in candidates:
+        if cand in table:
+            return table[cand]
     return None
+
+
+def _each_grams_for(name: str) -> float | None:
+    return _lookup(name, EACH_GRAMS)
 
 
 def to_grams(name: str, quantity, unit: str | None) -> float | None:
@@ -54,8 +80,12 @@ def to_grams(name: str, quantity, unit: str | None) -> float | None:
     unit = (unit or "").strip().lower()
     if unit in UNIT_FACTORS:
         return qty * UNIT_FACTORS[unit]
-    if unit in ("each", "piece", "pieces", "whole", "item", "items", ""):
+    if unit in COUNT_UNITS:
         per = _each_grams_for(name)
+        if per is not None:
+            return qty * per
+    if unit in BUNCH_UNITS:
+        per = _lookup(name, BUNCH_GRAMS)
         if per is not None:
             return qty * per
     return None

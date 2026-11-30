@@ -87,12 +87,27 @@ more bugs (see docs/BUG_LOG.md). Each fix has a regression test in
 `tests/test_proposal_alignment.py` (43 tests; 38 of them fail on the code
 before the fix, the other 5 pin behaviour that must not change).
 
-- Full suite: **269 passed** — on Windows too, with no `PYTHONUTF8` needed.
+- Full suite: **269 passed** at that point — on Windows too, with no `PYTHONUTF8` needed.
 - Browser check: Inventory → Add empty row → typed "rice / 500 / g" → Confirm
   → inventory shows 500 g.
-- Not run live: LLM, USDA, and Kroger calls (no keys in the review clone).
-  Pro-rated prices depend on Kroger returning a package size; when it
+- Pro-rated prices depend on Kroger returning a package size; when it
   doesn't, the full package price is used.
+
+## Live run (class Qwen + Nemotron, no USDA/Kroger keys)
+
+The app was run against the live class endpoints (`scripts/smoke_test.py`:
+Qwen chat, Qwen vision and Nemotron embeddings all PASS; USDA/Kroger skipped)
+and every tab was clicked through in a browser: scan, Cook Now (generate,
+substitutes, remove ingredient, cheaper swaps), Reverse Engineer (upload →
+recipe → have/to-buy), 3-day meal plan → shopping list, Saved plans,
+Targets & Budget, Settings/Help. Ten more bugs turned up (bottom rows of
+docs/BUG_LOG.md), all fixed with regressions in
+`tests/test_live_run_findings.py`.
+
+- Full suite: **292 passed** on Windows.
+- With no USDA/Kroger keys every recipe is correctly UNVERIFIED (macros and
+  price "unavailable"); inventory checks pass.
+- Still not run live: USDA macros and Kroger prices (need the keys).
 
 ## Known limitations
 

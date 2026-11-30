@@ -261,10 +261,11 @@ def _inventory_tab(app, app_state) -> None:
         app.load(lambda: refresh_inventory(), None, [inv_table])
 
 
-def format_recipe_markdown(recipe: dict, report) -> str:
+def format_recipe_markdown(recipe: dict, report, *,
+                           include_report: bool = True) -> str:
     """View helper — see pantry.cook (renderers live with the recipe logic)."""
     from pantry.cook import format_recipe_markdown as _f
-    return _f(recipe, report)
+    return _f(recipe, report, include_report=include_report)
 
 
 def format_report_markdown(report) -> str:
@@ -346,7 +347,8 @@ def _cook_tab(app, app_state) -> None:
                 msg = ("✅ Recipe generated." if report.passed else
                        f"⚠️ Recipe generated but **UNVERIFIED** after "
                        f"{len(reports)} attempt(s) — errors shown below.")
-                return (msg, format_recipe_markdown(recipe, report),
+                return (msg, format_recipe_markdown(recipe, report,
+                                                    include_report=False),
                         format_report_markdown(report),
                         dropdown_update(recipe_choices(recipe)),
                         dropdown_update(inventory_choices()), recipe)
@@ -388,7 +390,8 @@ def _cook_tab(app, app_state) -> None:
                 report = reports[-1]
                 msg = ("✅ Revised and verified." if report.passed else
                        "⚠️ Revision **UNVERIFIED** — errors below.")
-                return (msg, format_recipe_markdown(recipe, report),
+                return (msg, format_recipe_markdown(recipe, report,
+                                                    include_report=False),
                         format_report_markdown(report),
                         dropdown_update(recipe_choices(recipe)),
                         dropdown_update(inventory_choices()), recipe)
@@ -415,8 +418,8 @@ def _cook_tab(app, app_state) -> None:
         def do_swaps(current):
             if not current:
                 return "Generate a recipe first."
+            from pantry.budget import SwapsUnavailable, cheaper_swaps
             try:
-                from pantry.budget import cheaper_swaps
                 swaps = cheaper_swaps(
                     app_state.clients, app_state.db, current,
                     macro_targets=app_state.db.get_targets() or None)
@@ -431,6 +434,9 @@ def _cook_tab(app, app_state) -> None:
                         f"- **{s['ingredient']}** → **{s['replacement']}** — "
                         f"save ${s['savings']:.2f} ({s['reason']})")
                 return "\n".join(lines)
+            except SwapsUnavailable as exc:
+                return ("⚠️ Can't check for cheaper swaps — prices are "
+                        f"unavailable. {exc}")
             except Exception as exc:
                 return friendly_error("check cheaper swaps", exc)
 
@@ -494,7 +500,7 @@ def _reverse_tab(app, app_state) -> None:
                 comp_text = (
                     "**Against your inventory**\n"
                     + have_lines
-                    + "\n"
+                    + "\n\n"  # blank line, or markdown folds it into the list
                     + to_buy_list(comparison)
                 )
                 msg = ("✅ Done." if report.passed else
@@ -733,7 +739,7 @@ def _plan_tab(app, app_state):
                 f"**Shopping list** — {len(result['kept'])} line(s) after "
                 f"merging {len(result['needs'])} ingredient needs and "
                 f"subtracting your inventory "
-                f"({len(result['covered'])} fully covered)."
+                f"({len(result['needs']) - len(result['kept'])} fully covered)."
             )
             return header + "\n" + "\n".join(result["list"])
 

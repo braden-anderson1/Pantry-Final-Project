@@ -112,13 +112,36 @@ ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
+# Size / prep / state words the LLM puts in front of an ingredient. They do
+# not change WHAT the ingredient is, so "Large Eggs" is "eggs" and "cooked
+# jasmine rice" is "jasmine rice". Words that do change it (whole milk,
+# ground beef, frozen peas, green onions, white rice) are NOT listed.
+_DESCRIPTORS = {
+    "large", "medium", "small", "extra-large", "jumbo", "big",
+    "fresh", "freshly", "cooked", "uncooked", "raw", "chilled", "cold",
+    "warm", "leftover", "day-old", "chopped", "diced", "minced", "sliced",
+    "shredded", "grated", "beaten", "peeled", "boneless", "skinless",
+    "organic", "ripe",
+}
+_PARENS = re.compile(r"\([^)]*\)")
+
+
 def normalize_name(name) -> str:
     """Lowercase, collapse whitespace, and strip common plural 's'.
+
+    Also drops parenthetical notes ("Scallions (Green Onions)"), anything
+    after a comma ("chicken breast, cubed") and leading size/prep words
+    ("Large Eggs"), so LLM-styled names still match the inventory.
 
     Applied to BOTH sides before exact/alias comparison, so "egg" matches
     inventory "eggs" and vice versa.
     """
-    text = re.sub(r"\s+", " ", str(name or "")).strip().lower()
+    text = _PARENS.sub(" ", str(name or "")).split(",")[0]
+    text = re.sub(r"\s+", " ", text).strip().lower()
+    words = text.split(" ")
+    while len(words) > 1 and words[0] in _DESCRIPTORS:
+        words.pop(0)
+    text = " ".join(words)
     # "-oes" (tomatoes, potatoes) and "-ies" (berries, cherries) plurals
     if len(text) > 4 and text.endswith("oes") and not text.endswith("shoes"):
         return text[:-2]
@@ -132,6 +155,23 @@ def normalize_name(name) -> str:
             and len(text) > 3 and " " not in text[-3:]):
         text = text[:-1]
     return text
+
+
+def lexical_conflict(a, b) -> bool:
+    """True when two names share a word but name different things.
+
+    Embeddings score "white pepper" ~ "white rice" above the threshold
+    because of the shared word; a shared modifier with a different head noun
+    ("chicken thigh" vs "chicken breast") is never the same ingredient. A
+    name contained in the other ("cheddar" / "cheddar cheese") is allowed.
+    """
+    ta, tb = normalize_name(a).split(), normalize_name(b).split()
+    if not ta or not tb:
+        return False
+    sa, sb = set(ta), set(tb)
+    if sa <= sb or sb <= sa:
+        return False
+    return bool(sa & sb) and ta[-1] != tb[-1]
 
 
 def cosine(a, b) -> float:
@@ -236,6 +276,8 @@ def match_ingredient(
         vecs = embeddings.embed([name, *available])
         best_name, best_sim = None, 0.0
         for av_name, av_vec in zip(available, vecs[1:]):
+            if lexical_conflict(name, av_name):
+                continue
             sim = cosine(vecs[0], av_vec)
             if sim > best_sim:
                 best_name, best_sim = av_name, sim
@@ -280,6 +322,8 @@ def match_all(
         for pos, i in enumerate(unmatched_idx):
             best_name, best_sim = None, 0.0
             for av_name, av_vec in zip(available, vecs[n_unmatched:]):
+                if lexical_conflict(unmatched_names[pos], av_name):
+                    continue
                 sim = cosine(vecs[pos], av_vec)
                 if sim > best_sim:
                     best_name, best_sim = av_name, sim

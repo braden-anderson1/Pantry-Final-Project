@@ -247,7 +247,8 @@ class PantryDB:
     def list_plans(self) -> list[dict]:
         with self._lock:
             rows = self._con.execute(
-                "SELECT id, name, recipes_json, reports_json, created_at FROM plans "
+                "SELECT id, name, recipes_json, reports_json, "
+                "datetime(created_at, 'localtime') AS created_at FROM plans "
                 "ORDER BY id DESC"
             ).fetchall()
         return [{"id": r["id"], "name": r["name"],
@@ -258,7 +259,8 @@ class PantryDB:
     def get_plan(self, plan_id: int) -> dict | None:
         with self._lock:
             row = self._con.execute(
-                "SELECT id, name, recipes_json, reports_json, created_at FROM plans "
+                "SELECT id, name, recipes_json, reports_json, "
+                "datetime(created_at, 'localtime') AS created_at FROM plans "
                 "WHERE id = ?", (plan_id,)
             ).fetchone()
         if row is None:

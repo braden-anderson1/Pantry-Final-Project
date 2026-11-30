@@ -16,6 +16,11 @@ import copy
 
 from pantry.verify import verify_recipe
 
+
+class SwapsUnavailable(RuntimeError):
+    """Prices can't be checked (no Kroger key / no store), so no swap can be
+    verified as cheaper. Distinct from "no cheaper swap exists"."""
+
 SWAPS_SCHEMA = {
     "type": "object",
     "properties": {
@@ -25,8 +30,9 @@ SWAPS_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "ingredient": {"type": "string"},
-                    "replacement": {"type": "string"},
-                    "reason": {"type": "string"},
+                    # null = "nothing fits" (the model does this live)
+                    "replacement": {"type": ["string", "null"]},
+                    "reason": {"type": ["string", "null"]},
                 },
                 "required": ["ingredient", "replacement", "reason"],
             },
@@ -147,6 +153,10 @@ def cheaper_swaps(
     # Price the ORIGINAL through the same path as every candidate so the
     # saving compares like with like (same staples rule, same pro-rating).
     original = _check(recipe, None)
+    price_check = original.checks.get("price")
+    if price_check is not None and price_check.status == "unavailable":
+        raise SwapsUnavailable(" ".join(price_check.detail)
+                               or "prices are unavailable")
     old_total = original.cost_total
     if old_total is None:
         return []  # prices unavailable: no honest saving can be computed
@@ -169,7 +179,7 @@ def cheaper_swaps(
     results = []
     for swap in data.get("swaps", []):
         ingredient = str(swap.get("ingredient", "")).strip()
-        replacement = str(swap.get("replacement", "")).strip()
+        replacement = str(swap.get("replacement") or "").strip()
         price_row = next((p for p in prices if p["name"] == ingredient), None)
         if price_row is None or not replacement or replacement == ingredient:
             continue
@@ -182,7 +192,7 @@ def cheaper_swaps(
         results.append({
             "ingredient": ingredient,
             "replacement": replacement,
-            "reason": swap.get("reason", ""),
+            "reason": swap.get("reason") or "",
             "old_price": price_row["price"],
             "new_total_price": new_price,
             "savings": savings if savings is not None and savings > 0.001 else 0.0,
