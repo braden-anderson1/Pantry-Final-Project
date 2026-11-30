@@ -420,19 +420,28 @@ def _cook_tab(app, app_state) -> None:
                 return "Generate a recipe first."
             from pantry.budget import SwapsUnavailable, cheaper_swaps
             try:
+                rejected = []
                 swaps = cheaper_swaps(
                     app_state.clients, app_state.db, current,
-                    macro_targets=app_state.db.get_targets() or None)
-                if not swaps:
-                    return "_No verified cheaper swaps found — the recipe " \
-                           "may already be the economical choice._"
-                lines = ["**Cheaper swaps (each re-verified: macros kept "
-                         "within tolerance, price checked at your store):**",
-                         ""]
-                for s in swaps:
-                    lines.append(
-                        f"- **{s['ingredient']}** → **{s['replacement']}** — "
-                        f"save ${s['savings']:.2f} ({s['reason']})")
+                    macro_targets=app_state.db.get_targets() or None,
+                    rejected=rejected)
+                if swaps:
+                    lines = ["**Cheaper swaps (each re-verified: macros kept "
+                             "within tolerance, price checked at your store):**",
+                             ""]
+                    for s in swaps:
+                        lines.append(
+                            f"- **{s['ingredient']}** → **{s['replacement']}** — "
+                            f"save ${s['savings']:.2f} ({s['reason']})")
+                else:
+                    lines = ["_No verified cheaper swaps found — the recipe "
+                             "may already be the economical choice._"]
+                # Show the work: what was proposed and why it didn't qualify
+                if rejected:
+                    lines += ["", "**Checked and rejected:**", ""]
+                    for r in rejected:
+                        lines.append(f"- {r['ingredient']} → "
+                                     f"{r['replacement']}: {r['why']}")
                 return "\n".join(lines)
             except SwapsUnavailable as exc:
                 return ("⚠️ Can't check for cheaper swaps — prices are "

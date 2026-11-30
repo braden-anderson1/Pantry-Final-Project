@@ -104,14 +104,22 @@ Targets & Budget, Settings/Help. Ten more bugs turned up (bottom rows of
 docs/BUG_LOG.md), all fixed with regressions in
 `tests/test_live_run_findings.py`.
 
-- Full suite: **304 passed** on Windows.
+- Full suite: **320 passed** on Windows.
 - With no USDA/Kroger keys every recipe is correctly UNVERIFIED (macros and
   price "unavailable"); inventory checks pass.
 - With a USDA key: three more bugs found and fixed (last BUG_LOG rows).
   Macros now pass for Cook Now, all 3 meal-plan days and Reverse Engineer;
   Cook Now's 990 kcal/serving matches a hand calculation from the USDA
   entries within 1 kcal.
-- Still not run live: Kroger prices and cheaper swaps (need Kroger keys).
+- Kroger client checked against the official Products and Locations API
+  specs (`tests/test_kroger_spec.py`, fake HTTP with spec response shapes);
+  four mismatches fixed.
+- With Kroger keys (ZIP 80202, King Soopers Union Station): smoke test
+  8/8. Cook Now returns fully VERIFIED recipes (inventory + USDA macros +
+  Kroger prices), e.g. $5.87 and $8.10 estimated cost; chosen products and
+  package prices checked by hand. Cheaper swaps found a verified saving and
+  lists rejected proposals with reasons. Two more bugs fixed (last
+  BUG_LOG rows).
 
 ## Known limitations
 

@@ -9,11 +9,45 @@ from __future__ import annotations
 import time
 
 from pantry.clients.base import HttpError, MissingKeyError, ServiceError, http_request
+from pantry.clients.usda import clean_query
 
 API_ROOT = "https://api.kroger.com/v1"
 TOKEN_TTL_MARGIN = 60  # seconds we expire the token before Kroger does
 LOCATION_TTL = 30 * 86400
 PRODUCT_TTL = 24 * 3600
+# Products API spec: filter.term needs >= 3 characters and <= 8 words.
+TERM_MIN_CHARS = 3
+TERM_MAX_WORDS = 8
+# Locations API defaults to a 10-mile radius; widen it so a ZIP a little
+# outside town still finds its nearest store.
+LOCATION_RADIUS_MILES = 50
+
+
+def search_term(name: str) -> str:
+    """An ingredient name as a valid Products API search term ("" if none)."""
+    words = clean_query(name).split()[:TERM_MAX_WORDS]
+    term = " ".join(words)
+    return term if len(term) >= TERM_MIN_CHARS else ""
+
+
+def _positive(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def item_price(item: dict) -> float | None:
+    """Shelf price of a product item. Kroger sends promo = 0 when there is
+    no sale, so zero means "missing", never "free". Store price first, then
+    the national price."""
+    for block in ("price", "nationalPrice"):
+        price = item.get(block) or {}
+        value = _positive(price.get("regular")) or _positive(price.get("promo"))
+        if value is not None:
+            return value
+    return None
 
 
 class KrogerMissingKeyError(MissingKeyError):
@@ -125,7 +159,8 @@ class KrogerClient:
                 return hit
         data = self._get(
             f"{API_ROOT}/locations",
-            {"filter.zipCode.near": self.zip_code, "filter.limit": 1},
+            {"filter.zipCode.near": self.zip_code, "filter.limit": 1,
+             "filter.radiusInMiles": LOCATION_RADIUS_MILES},
         ).json()
         stores = data.get("data", [])
         if not stores:
@@ -149,8 +184,11 @@ class KrogerClient:
     def products(self, term: str, location_id: str | None = None, limit: int = 5) -> list[dict]:
         """Search products by ingredient term at a store location."""
         self._require_creds()
+        term = search_term(term)
+        if not term:
+            return []
         location_id = location_id or self.nearest_location()["id"]
-        key = f"products:{term.strip().lower()}:{location_id}:{limit}"
+        key = f"products:{term.lower()}:{location_id}:{limit}"
         if self.cache is not None:
             hit = self.cache.get_json("kroger", key)
             if hit is not None:
@@ -169,9 +207,7 @@ class KrogerClient:
             if not items:
                 continue
             item = items[0]
-            price = (item.get("price") or {}).get("regular")
-            if price is None:
-                price = (item.get("price") or {}).get("promo")
+            price = item_price(item)
             products.append({
                 "product_id": p.get("productId"),
                 "description": p.get("description"),
@@ -184,11 +220,22 @@ class KrogerClient:
         return products
 
     def best_price(self, term: str, location_id: str | None = None) -> dict:
-        """Cheapest Kroger listing for an ingredient term."""
+        """Cheapest Kroger listing for an ingredient term.
+
+        Compared per gram when package sizes are known, so a tiny packet
+        never beats a normal package just by having a lower sticker price;
+        listings without a readable size are only used if no sized one is.
+        """
+        from pantry.units import package_grams
+
         listings = self.products(term, location_id=location_id)
         priced = [p for p in listings if p["price"] is not None]
         if not priced:
             raise KrogerError(
                 f"No priced Kroger products found for '{term}'."
             )
+        sized = [(p["price"] / g, p) for p in priced
+                 if (g := package_grams(p.get("size"), p.get("size_unit"), term))]
+        if sized:
+            return min(sized, key=lambda pair: pair[0])[1]
         return min(priced, key=lambda p: p["price"])

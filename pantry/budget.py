@@ -124,12 +124,16 @@ def cheaper_swaps(
     location_id: str | None = None,
     macro_targets: dict | None = None,
     top_n: int = 3,
+    rejected: list | None = None,
 ) -> list[dict]:
     """LLM-proposed cheaper swaps, each re-verified (macros + price).
 
     Only swaps that (a) pass ALL verification checks — against the user's
     macro targets, or the original recipe's macros when none are set — and
     (b) are actually cheaper at the user's store are returned.
+
+    Pass a list as `rejected` to receive the proposals that were checked
+    but failed (with "why"), so the UI can show its work.
     """
     inventory = [i["name"] for i in db.list_items()]
     staples = db.get_staples()
@@ -199,4 +203,16 @@ def cheaper_swaps(
             "verified": report.passed,
             "errors": report.errors,
         })
+    if rejected is not None:
+        for r in results:
+            if r["verified"] and r["savings"] > 0.001:
+                continue
+            if not r["verified"]:
+                why = "; ".join(r["errors"][:2]) or "did not pass verification"
+            elif r["new_total_price"] is None:
+                why = "price unavailable"
+            else:
+                why = (f"not cheaper (${r['new_total_price']:.2f} vs "
+                       f"${old_total:.2f} now)")
+            rejected.append({**r, "why": why})
     return [r for r in results if r["verified"] and r["savings"] > 0.001]

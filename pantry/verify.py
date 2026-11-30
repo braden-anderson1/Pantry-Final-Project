@@ -328,7 +328,8 @@ def verify_recipe(
                     # (falls back to the full package when its size is
                     # unknown, so the estimate never understates).
                     cost_total = (cost_total or 0.0) + prorated_cost(
-                        package, grams, best.get("size"), best.get("size_unit"))
+                        package, grams, best.get("size"), best.get("size_unit"),
+                        name)
                     if name in to_buy:
                         cost_to_buy = (cost_to_buy or 0.0) + package
                 except MissingKeyError:

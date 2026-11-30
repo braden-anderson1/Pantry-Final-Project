@@ -110,10 +110,36 @@ PACKAGE_FACTORS = {
 _SIZE_RE = None
 
 
-def package_grams(size, size_unit=None) -> float | None:
+_COUNT_RE = None
+
+
+def _count_package_grams(text: str, name) -> float | None:
+    """'12 ct' eggs -> 12 x 50 g. Needs the ingredient to know item weight."""
+    import re
+
+    global _COUNT_RE
+    if not name:
+        return None
+    if _COUNT_RE is None:
+        _COUNT_RE = re.compile(
+            r"(\d+(?:\.\d+)?)\s*(ct|count|pk|pack|ea|each|dozen|dz)\b",
+            re.IGNORECASE)
+    match = _COUNT_RE.search(text)
+    if not match:
+        return None
+    count = float(match.group(1))
+    if match.group(2).lower() in ("dozen", "dz"):
+        count *= 12
+    per = _each_grams_for(name)
+    return count * per if per and count > 0 else None
+
+
+
+def package_grams(size, size_unit=None, name=None) -> float | None:
     """Grams in a store package from a label like '16 oz', '1/2 gal',
-    '2 lb', '32 fl oz' or ('500', 'g'). Counts ('12 ct') and anything
-    unrecognised return None (callers then use the whole package price)."""
+    '2 lb', '32 fl oz' or ('500', 'g'). Counts ('12 ct', '1 dozen') use
+    the ingredient's typical item weight when `name` is given. Anything
+    unrecognised returns None (callers then use the whole package price)."""
     import re
 
     global _SIZE_RE
@@ -128,7 +154,7 @@ def package_grams(size, size_unit=None) -> float | None:
         return None
     match = _SIZE_RE.search(text)
     if not match:
-        return None
+        return _count_package_grams(text, name)
     qty_txt, unit = match.group(1).replace(" ", ""), match.group(2).lower()
     try:
         if "/" in qty_txt:
@@ -143,7 +169,7 @@ def package_grams(size, size_unit=None) -> float | None:
 
 
 def prorated_cost(package_price: float, grams_used: float,
-                  size=None, size_unit=None) -> float:
+                  size=None, size_unit=None, name=None) -> float:
     """Cost of the share of a package a recipe uses.
 
     price x (grams used / package grams). Unknown package size -> the full
@@ -151,7 +177,7 @@ def prorated_cost(package_price: float, grams_used: float,
     import math
 
     price = float(package_price or 0.0)
-    pkg = package_grams(size, size_unit)
+    pkg = package_grams(size, size_unit, name)
     if (not pkg or not grams_used or not math.isfinite(grams_used)
             or grams_used <= 0):
         return price
