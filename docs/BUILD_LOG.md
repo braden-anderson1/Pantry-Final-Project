@@ -229,3 +229,17 @@ Changes from the brief: none of substance. Notes for the record:
 
 
 
+## Bug bash and fix branch — Marco Schanz (2026-11-30)
+
+Contributed by Marco Schanz, with Claude (Anthropic) as the coding and
+testing assistant. Branch: `feat/loading-overlay-target-check`.
+
+- Live bug bash of every tab against the real class models, USDA and
+  Kroger, on main from 6e77f97 through 29df98e; findings were shared with the
+  team in the "Pantry Bug Test Report" doc and fed several fixes on main.
+- App-wide loading overlay replacing Gradio's per-component timers
+  (`pantry/ui.py`).
+- Warning for macro targets that can't add up (`pantry/targets.py`; shown
+  on Targets & Budget and Cook Now).
+- Tests: 5 new (`tests/test_target_consistency.py`); full suite 457
+  passed; credential sweep OK.
