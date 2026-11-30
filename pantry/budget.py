@@ -189,6 +189,9 @@ def cheaper_swaps(
             continue
         candidate = apply_swap(recipe, ingredient, replacement)
         report = _check(candidate, keep_macros)
+        if hasattr(db, "get_diet"):
+            from pantry.diet import check_report
+            report = check_report(report, candidate, db.get_diet())
         new_price = report.cost_total
         savings = None
         if new_price is not None:

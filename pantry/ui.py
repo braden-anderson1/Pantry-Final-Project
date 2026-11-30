@@ -514,7 +514,7 @@ def format_report_markdown(report) -> str:
 # -- Cook Now tab ------------------------------------------------------------
 
 def _cook_tab(app, app_state) -> None:
-    with gr.Tab(TABS[1]):
+    with gr.Tab(TABS[1]) as cook_tab:
         gr.HTML(COOK_BANNER_HTML)
         with gr.Column(elem_classes=["pantry-card"]):
             section("🍽️ Your Cravings")
@@ -525,6 +525,17 @@ def _cook_tab(app, app_state) -> None:
                                       label="🍚 Base Carb")
                 servings_in = gr.Slider(minimum=1, maximum=8, step=1, value=2,
                                         label="👥 Servings")
+            with gr.Row():
+                base_dd = gr.Dropdown(
+                    label="🥔 Build It Around (Items From Your Kitchen)",
+                    choices=[], multiselect=True, interactive=True)
+                request_box = gr.Textbox(
+                    label="💭 Anything Else?",
+                    placeholder="e.g. potato with some protein, something "
+                                "taco-like, a quick breakfast")
+                surprise_chk = gr.Checkbox(
+                    value=False, label="🎲 Surprise Me")
+            targets_md = gr.Markdown("", elem_classes=["pantry-intro"])
             section("🎚️ Your Mood")
             with gr.Row():
                 heat_slider = gr.Slider(
@@ -554,6 +565,10 @@ def _cook_tab(app, app_state) -> None:
             with gr.Column(scale=2, elem_classes=["pantry-card"]):
                 report_md = gr.Markdown("_The verification report will "
                                         "appear here._")
+        with gr.Row():
+            cooked_btn = gr.Button(
+                "🍳 I Cooked This — Take It Out of My Kitchen", size="sm")
+        cooked_md = gr.Markdown("")
 
         with gr.Accordion("🔄 Change an Ingredient", open=False):
             intro("Swap an ingredient for something you have, or remove it. "
@@ -579,6 +594,9 @@ def _cook_tab(app, app_state) -> None:
             swaps_md = gr.Markdown("")
 
         recipe_state = gr.State(value=None)
+        # True once this recipe was deducted, so a double click can't
+        # subtract the ingredients twice
+        cooked_state = gr.State(value=False)
 
         def recipe_choices(recipe):
             if not recipe:
@@ -591,12 +609,45 @@ def _cook_tab(app, app_state) -> None:
         def dropdown_update(choices):
             return gr.update(choices=choices, value=None)
 
+        def targets_summary():
+            from pantry.diet import describe, is_active
+            diet = app_state.db.get_diet()
+            diet_txt = (f"\n\n🥗 Diet: **{describe(diet)}** — every recipe is "
+                        "checked against it." if is_active(diet) else "")
+            return _macro_summary() + diet_txt
+
+        def _macro_summary():
+            targets = app_state.db.get_targets()
+            if not targets:
+                return ("_Macro targets: off — set calories/protein/carbs/"
+                        "fat per meal or per day on the **Targets & Budget** "
+                        "tab and recipes will be built and verified "
+                        "against them._")
+            labels = {"energy_kcal": ("kcal", ""), "protein_g": ("protein", "g"),
+                      "carbs_g": ("carbs", "g"), "fat_g": ("fat", "g")}
+            parts = [f"{labels[k][0]} {v:g}{labels[k][1]}"
+                     for k, v in targets.items() if k in labels and v]
+            return (f"🎯 Macro targets per serving: {', '.join(parts)} "
+                    f"(±{targets.get('tolerance_pct', 10):g}%) — change on "
+                    "the **Targets & Budget** tab.")
+
+        def refresh_prefs(selected):
+            names = inventory_choices()
+            keep = [s for s in (selected or []) if s in names]
+            return gr.update(choices=names, value=keep), targets_summary()
+
         def do_generate(heat, soon, protein="Any", carb="Any", flavor=3,
-                        minutes=None, servings=None):
+                        minutes=None, servings=None, bases=None, request="",
+                        surprise=False):
             if app_state.clients is None:
                 return ("⚠️ " + VISION_UNAVAILABLE, "_No recipe yet._", "",
                         dropdown_update([]), dropdown_update([]), None)
             try:
+                servings = int(servings) if servings else None
+                if servings is not None and not 1 <= servings <= 12:
+                    return ("⚠️ Servings must be between 1 and 12.",
+                            gr.update(), gr.update(), gr.update(),
+                            gr.update(), gr.update())
                 recipe, reports = generate_recipe(
                     app_state.clients, app_state.db,
                     heat=int(heat or 0), use_soon=bool(soon),
@@ -604,7 +655,10 @@ def _cook_tab(app, app_state) -> None:
                     budget=app_state.db.get_budget(),
                     preferences={"protein": protein, "carb": carb,
                                  "flavor": flavor, "max_minutes": minutes,
-                                 "servings": servings})
+                                 "servings": servings},
+                    must_include=list(bases or []),
+                    request=request or "", surprise=bool(surprise),
+                    diet=app_state.db.get_diet())
                 report = reports[-1]
                 msg = ("✅ Recipe generated." if report.passed else
                        f"⚠️ Recipe generated but **UNVERIFIED** after "
@@ -656,7 +710,8 @@ def _cook_tab(app, app_state) -> None:
                     app_state.clients, app_state.db, current,
                     instruction,
                     macro_targets=app_state.db.get_targets() or None,
-                    budget=app_state.db.get_budget())
+                    budget=app_state.db.get_budget(),
+                    diet=app_state.db.get_diet())
                 report = reports[-1]
                 msg = ("✅ Revised and verified." if report.passed else
                        "⚠️ Revision **UNVERIFIED** — errors below.")
@@ -719,9 +774,39 @@ def _cook_tab(app, app_state) -> None:
             except Exception as exc:
                 return friendly_error("check cheaper swaps", exc)
 
+        def do_cooked(current, already, selected):
+            from pantry.consume import cook_recipe
+            if not current:
+                return "Make a recipe first.", already, gr.update()
+            if already:
+                return ("Already taken out of your kitchen — make a new "
+                        "recipe to cook again."), True, gr.update()
+            try:
+                plan = cook_recipe(app_state.db, current)
+            except Exception as exc:
+                return friendly_error("update your inventory", exc), False, \
+                    gr.update()
+            if not plan["lines"]:
+                msg = ("Nothing to take out — this recipe only used "
+                       "staples.")
+            else:
+                msg = "\n".join(["**Updated your kitchen:**", "",
+                                 *plan["lines"]])
+            names = inventory_choices()
+            keep = [x for x in (selected or []) if x in names]
+            return msg, True, gr.update(choices=names, value=keep)
+
+        cooked_btn.click(do_cooked, [recipe_state, cooked_state, base_dd],
+                         [cooked_md, cooked_state, base_dd])
+        # a new or revised recipe hasn't been cooked yet
+        for btn in (generate_btn, swap_btn, remove_btn,
+                    clear_recipe_btn):
+            btn.click(lambda: ("", False), None, [cooked_md, cooked_state])
+
         generate_btn.click(do_generate,
                            [heat_slider, use_soon, protein_in, carb_in,
-                            flavor_in, minutes_in, servings_in],
+                            flavor_in, minutes_in, servings_in,
+                            base_dd, request_box, surprise_chk],
                            [status, recipe_md, report_md, sub_ingredient,
                             sub_replacement, recipe_state])
 
@@ -736,6 +821,9 @@ def _cook_tab(app, app_state) -> None:
                                [status, recipe_md, report_md, sub_ingredient,
                                 sub_replacement, recipe_state, sub_status,
                                 subs_md, swaps_md])
+        # inventory and targets change on other tabs: refresh on entry
+        cook_tab.select(refresh_prefs, [base_dd], [base_dd, targets_md])
+        app.load(refresh_prefs, [base_dd], [base_dd, targets_md])
         sub_outputs = [sub_status, recipe_md, report_md, sub_ingredient,
                        sub_replacement, recipe_state]
         swap_btn.click(lambda i, r, cur: do_substitute(i, r, False, cur),
@@ -865,6 +953,22 @@ def _targets_tab(app, app_state) -> None:
                                          size="sm")
             targets_status = gr.Markdown("")
 
+        with gr.Group():
+            from pantry.diet import RULE_CHOICES
+            section("Diet & allergies")
+            intro("Hard rules: a recipe that breaks one is regenerated, and "
+                  "never shown as verified. The app only sees ingredient "
+                  "names — always check labels for serious allergies.")
+            initial_diet = app_state.db.get_diet()
+            diet_rules_in = gr.CheckboxGroup(
+                RULE_CHOICES, value=initial_diet["rules"], label="Diet")
+            diet_avoid_in = gr.Textbox(
+                value=", ".join(initial_diet["avoid"]),
+                label="Never use (allergies or dislikes, comma separated)",
+                placeholder="e.g. peanuts, shellfish, cilantro")
+            save_diet_btn = gr.Button("Save diet", size="sm")
+            diet_status = gr.Markdown("")
+
         with gr.Row():
             with gr.Column(elem_classes=["pantry-card"]):
                 section("💰 Budget")
@@ -928,6 +1032,22 @@ def _targets_tab(app, app_state) -> None:
             return (f"✅ Budget ${b['max_cost']:.2f} per recipe saved."
                     if b else "Budget cleared.")
 
+        def do_save_diet(rules, avoid_text):
+            from pantry.diet import describe, is_active, parse_avoid
+            app_state.db.set_diet({"rules": list(rules or []),
+                                   "avoid": parse_avoid(avoid_text)})
+            diet = app_state.db.get_diet()
+            if not is_active(diet):
+                return "Diet rules cleared."
+            return f"✅ Saved: {describe(diet)}."
+
+        def load_diet():
+            diet = app_state.db.get_diet()
+            return diet["rules"], ", ".join(diet["avoid"])
+
+        save_diet_btn.click(do_save_diet, [diet_rules_in, diet_avoid_in],
+                            [diet_status])
+        app.load(load_diet, None, [diet_rules_in, diet_avoid_in])
         save_zip_btn.click(do_save_zip, [zip_box], [zip_status])
         save_targets_btn.click(do_save_targets,
                                [mode, kcal_in, protein_in, carbs_in, fat_in,
@@ -947,7 +1067,7 @@ def _plan_tab(app, app_state):
     from pantry.cook import generate_recipe
     from pantry.grocery import build_shopping_list
 
-    with gr.Tab(TABS[3]):
+    with gr.Tab(TABS[3]) as plan_tab:
         section("🗓️ Plan Your Week")
         intro("One meal a day for up to a week, then a single shopping list "
               "without the things you already have, grouped by aisle.")
@@ -972,6 +1092,12 @@ def _plan_tab(app, app_state):
                                            label="🥩 Base Protein")
                 plan_carb = gr.Dropdown(BASE_CARBS, value="Any",
                                         label="🍚 Base Carb")
+                plan_feature = gr.Dropdown(
+                    label="🥔 Work These In Somewhere", choices=[],
+                    multiselect=True, interactive=True)
+            plan_request = gr.Textbox(
+                label="💭 Anything Else?",
+                placeholder="e.g. quick weeknight dinners, one pasta night")
             with gr.Row():
                 plan_soon = gr.Checkbox(value=False,
                                         label="♻️ Use What Spoils First")
@@ -989,8 +1115,23 @@ def _plan_tab(app, app_state):
                 list_md = gr.Markdown("")
         plan_state = gr.State(value=[])  # list of {recipe, report}
 
+        def plan_request_text(feature, request):
+            parts = []
+            if request and request.strip():
+                parts.append(request.strip())
+            if feature:
+                parts.append("work these in somewhere across the plan (not "
+                             "necessarily today): " + ", ".join(feature))
+            return "; ".join(parts)
+
+        def refresh_feature(selected):
+            names = [i["name"] for i in app_state.db.list_items()]
+            keep = [x for x in (selected or []) if x in names]
+            return gr.update(choices=names, value=keep)
+
         def do_plan(days_n, heat, soon, allow_buy=True, servings=None,
-                    minutes=None, flavor=3, protein="Any", carb="Any"):
+                    minutes=None, flavor=3, protein="Any", carb="Any",
+                    feature=None, request=""):
             if app_state.clients is None:
                 return "⚠️ " + VISION_UNAVAILABLE, "_No plan yet._", []
             if not app_state.db.list_items():
@@ -1012,6 +1153,8 @@ def _plan_tab(app, app_state):
                         preferences={"protein": protein, "carb": carb,
                                      "flavor": flavor, "max_minutes": minutes,
                                      "servings": servings},
+                        request=plan_request_text(feature, request),
+                        diet=app_state.db.get_diet(),
                     )
                 except Exception as exc:  # keep the days already generated
                     failure = friendly_error(f"generate day {i + 1}", exc)
@@ -1028,7 +1171,10 @@ def _plan_tab(app, app_state):
                 r = e["recipe"]
                 rep = e["report"]
                 badge = "✅" if rep.passed else "⛔ UNVERIFIED"
+                per = rep.servings or r.get("servings")
                 cost = (f" — ${rep.cost_total:.2f}"
+                        + (f" (${rep.cost_total / per:.2f}/serving)"
+                           if per and per > 1 else "")
                         if rep.cost_total is not None else "")
                 lines.append(
                     f"{i}. **{r.get('title')}** ({r.get('servings')} "
@@ -1071,8 +1217,11 @@ def _plan_tab(app, app_state):
         plan_event = plan_btn.click(do_plan,
                                     [days, plan_heat, plan_soon, plan_buy,
                                      plan_servings, plan_minutes, plan_flavor,
-                                     plan_protein, plan_carb],
+                                     plan_protein, plan_carb, plan_feature,
+                                     plan_request],
                                     [plan_status, plan_md, plan_state])
+        plan_tab.select(refresh_feature, [plan_feature], [plan_feature])
+        app.load(refresh_feature, [plan_feature], [plan_feature])
         list_btn.click(do_list, [plan_state], [list_md])
         # an old shopping list (or "Generate a meal plan first.") must not
         # stay under a newly generated plan

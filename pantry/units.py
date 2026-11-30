@@ -40,6 +40,7 @@ EACH_GRAMS = {
     "zucchini": 200, "cucumber": 250, "orange": 150, "shallot": 40,
     "scallion": 15, "strawberry": 12, "peach": 150, "avocado": 200,
     "pear": 170, "mushroom": 20, "pepper": 150,
+    "tortilla": 45, "flour tortilla": 45, "corn tortilla": 25,
 }
 
 

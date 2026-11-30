@@ -43,7 +43,13 @@ SCAN_PROMPT = (
     "number, or null if unknown), \"unit\" (e.g. liter, kg, each, bunch, "
     "carton, or null), \"days_left\" (your estimate of days until it goes "
     "bad, or null), and \"storage\" (one of \"fridge\", \"freezer\", "
-    "\"pantry\", or null). Only list items you can actually see. No markdown."
+    "\"pantry\", or null). Only list items you can actually see. No markdown.\n"
+    "Names must be SPECIFIC and SHOPPABLE — what you would type into a "
+    "grocery store search: \"ground beef\" not \"frozen meat\", \"broccoli "
+    "florets\" not \"frozen vegetables\", \"cheddar cheese\" not \"cheese\". "
+    "If you can't tell exactly, give your single best guess. Never use "
+    "parentheses, \"or similar\", \"assorted\" or \"various\" in a name; "
+    "list separate items separately."
 )
 
 STORAGE_VALUES = {"fridge", "freezer", "pantry"}
@@ -79,7 +85,7 @@ def image_to_data_url(path: str, max_side: int = 1024) -> str:
 
 def normalize_candidate(row: dict) -> dict:
     """Coerce one vision/editor row into clean inventory fields."""
-    name = _clean_text(row.get("name"))
+    name = specific_name(_clean_text(row.get("name")))
 
     def to_float(value):
         if value in (None, ""):
@@ -106,6 +112,37 @@ def normalize_candidate(row: dict) -> dict:
         "days_left": to_int(row.get("days_left")),
         "storage": storage if storage in STORAGE_VALUES else None,
     }
+
+
+def specific_name(name: str) -> str:
+    """Turn vague scanner names into the specific item they point to.
+
+    "frozen meat (ground beef or similar)" -> "ground beef"
+    "cheese (e.g. cheddar)"                -> "cheddar cheese"
+    Only rewritten when the parenthesis clearly names one item ("or
+    similar", "e.g.", "like", "probably"); "frozen vegetables (mixed)" and
+    "meat (beef or pork)" are left for the user to fix in the editor.
+    """
+    import re
+
+    match = re.match(
+        r"^(?P<outer>.*?)\s*\(\s*(?P<hint1>e\.g\.,?|likely\b|like\b|probably\b)?"
+        r"\s*(?P<inner>[^()]+?)\s*,?\s*(?P<hint2>or similar)?\s*\)\s*$",
+        name or "", re.IGNORECASE)
+    if not match or not (match.group("hint1") or match.group("hint2")):
+        return name
+    outer = match.group("outer").strip()
+    inner = match.group("inner").strip()
+    if not inner or re.search(r"(or|and|mixed|assorted|various)",
+                              inner, re.IGNORECASE):
+        return name
+    # "cheese (e.g. cheddar)": a one-word inner is a kind of the outer noun
+    head = outer.split()[-1] if outer else ""
+    vague = {"meat", "protein", "vegetable", "vegetables", "veggies",
+             "fruit", "produce", "food", "item", "items", "fish"}
+    if len(inner.split()) == 1 and head and head.lower() not in vague:
+        return f"{inner} {head.lower()}"
+    return inner
 
 
 def _clean_text(value) -> str:
