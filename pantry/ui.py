@@ -318,6 +318,8 @@ LOADING_CSS = """
   transition: transform .35s cubic-bezier(.2,.8,.2,1); }
 #pantry-busy .pb-title { font-family: SERIF; font-size: 1.35rem; font-weight: 700;
   color: #1C1B19; margin: 0 0 4px; }
+#pantry-busy .pb-time { color: DARKGRAY; font-size: .8rem; margin: 10px 0 0;
+  font-variant-numeric: tabular-nums; }
 #pantry-busy .pb-step { color: DARKGRAY; font-size: .92rem; min-height: 1.4em;
   margin: 0 0 16px; transition: opacity .3s ease; }
 #pantry-busy .pb-track { position: relative; height: 6px; border-radius: 999px;
@@ -341,26 +343,28 @@ LOADING_CSS = (LOADING_CSS.replace("GOLDDARK", CU_GOLD_DARK)
 CSS = CSS + LOADING_CSS
 
 LOADING_JS = r"""<script>(function () {
-  // Messages per tab: [title, steps shown one after another]
+  // Per tab: [title, what is actually happening]. No fake step-by-step
+  // progress: the page can't see which step the server is on, so it says
+  // what the whole job does and shows the real elapsed time.
   var MSG = {
-    "Inventory": ["Reading your photos", ["Spotting what's in your kitchen",
-      "Estimating amounts", "Almost done"]],
-    "Cook Now": ["Cooking up your recipe", ["Checking what's in your kitchen",
-      "Looking up USDA nutrition", "Pricing it at Kroger",
-      "Double-checking every number"]],
-    "Reverse Engineer": ["Studying the dish", ["Figuring out what it is",
-      "Writing a home version", "Comparing with your kitchen",
-      "Checking nutrition and prices"]],
-    "Meal Plan": ["Planning your meals", ["Building each day's recipe",
-      "Checking nutrition and prices", "Merging your shopping list",
-      "Longer plans take a minute"]],
-    "Targets": ["Saving", ["Looking up your store"]],
-    "": ["Working on it", ["One moment"]]
+    "Inventory": ["Reading your photos",
+      "Listing what's in each photo. Usually 5–30 seconds per photo."],
+    "Cook Now": ["Cooking up your recipe",
+      "Writing it, then checking every ingredient, calorie and price. " +
+      "Usually 10–40 seconds."],
+    "Reverse Engineer": ["Studying the dish",
+      "Identifying it, writing a home version and checking it. " +
+      "Usually 20–60 seconds."],
+    "Meal Plan": ["Planning your meals",
+      "One checked recipe per day, then your shopping list. " +
+      "Longer plans take a few minutes."],
+    "Targets": ["Saving", "Finding your nearest store."],
+    "": ["Working on it", "One moment."]
   };
   var DELAY = 350;      // ms before showing: quick clicks never flash
-  var STEP_MS = 3200;   // ms per step message
   var MAX_MS = 600000;  // never block the page for more than 10 minutes
-  var busySince = 0, showTimer = null, stepTimer = null, stepIdx = 0, shown = false;
+  var busySince = 0, showTimer = null, clock = null, shown = false;
+  var gaveUp = false;   // hit MAX_MS: stay hidden until this request ends
 
   function activeTab() {
     var t = document.querySelector('button[role="tab"][aria-selected="true"]');
@@ -374,27 +378,27 @@ LOADING_JS = r"""<script>(function () {
     var o = document.createElement("div"); o.id = "pantry-busy";
     o.setAttribute("role", "status"); o.setAttribute("aria-live", "polite");
     o.innerHTML = '<div class="pb-card"><p class="pb-title"></p>' +
-      '<p class="pb-step"></p><div class="pb-track"></div></div>';
+      '<p class="pb-step"></p><div class="pb-track"></div>' +
+      '<p class="pb-time"></p></div>';
     document.body.appendChild(top); document.body.appendChild(o);
   }
-  function setStep() {
-    var m = activeTab(), steps = m[1], el = document.querySelector("#pantry-busy .pb-step");
-    if (!el) return;
-    el.style.opacity = 0;
-    setTimeout(function () { el.textContent = steps[Math.min(stepIdx, steps.length - 1)] + "…";
-      el.style.opacity = 1; stepIdx++; }, 180);
+  function tick() {
+    var el = document.querySelector("#pantry-busy .pb-time");
+    if (el && busySince) el.textContent =
+      Math.round((Date.now() - busySince) / 1000) + " s";
   }
   function show() {
-    build(); shown = true; stepIdx = 0;
+    build(); shown = true;
     var m = activeTab();
     document.querySelector("#pantry-busy .pb-title").textContent = m[0];
-    setStep(); stepTimer = setInterval(setStep, STEP_MS);
+    document.querySelector("#pantry-busy .pb-step").textContent = m[1];
+    tick(); clock = setInterval(tick, 1000);
     document.body.classList.add("pantry-is-busy");
   }
   function hide() {
     clearTimeout(showTimer); showTimer = null;
-    clearInterval(stepTimer); stepTimer = null;
-    busySince = 0; shown = false;
+    clearInterval(clock); clock = null;
+    shown = false;
     document.body.classList.remove("pantry-is-busy");
   }
   function isBusy() {
@@ -402,11 +406,15 @@ LOADING_JS = r"""<script>(function () {
   }
   function check() {
     if (isBusy()) {
+      if (gaveUp) return;                 // already released the page
       if (!busySince) busySince = Date.now();
-      if (Date.now() - busySince > MAX_MS) { hide(); return; }
+      if (Date.now() - busySince > MAX_MS) { gaveUp = true; hide(); return; }
       if (!shown && !showTimer) showTimer = setTimeout(function () {
-        showTimer = null; if (isBusy()) show(); }, DELAY);
-    } else if (busySince) { hide(); }
+        showTimer = null; if (isBusy() && !gaveUp) show(); }, DELAY);
+    } else {
+      if (shown || showTimer) hide();
+      busySince = 0; gaveUp = false;      // next request starts fresh
+    }
   }
   function start() {
     build();
@@ -872,9 +880,30 @@ def _inventory_tab(app, app_state) -> None:
                    "Choose items to remove first.")
             return (*refresh_inventory(), msg)
 
-        def do_clear_inventory():
+        CLEAR_LABEL = "🧹 Clear Everything"
+        CONFIRM_SECONDS = 10
+
+        def do_clear_inventory(armed_at):
+            """Two clicks to wipe the kitchen: the first only arms the button
+            (one click used to delete everything, with no undo)."""
+            import time
+
+            items = app_state.db.list_items()
+            now = time.time()
+            if not items:
+                return (*refresh_inventory(), "Your kitchen is already empty.",
+                        gr.update(value=CLEAR_LABEL), 0.0)
+            if not armed_at or now - armed_at > CONFIRM_SECONDS:
+                return (gr.update(), gr.update(),
+                        f"⚠️ This removes all {len(items)} item(s) from your "
+                        f"kitchen and can't be undone. Click **Clear "
+                        f"Everything** again within {CONFIRM_SECONDS} seconds "
+                        "to confirm.",
+                        gr.update(value=f"⚠️ Click Again to Clear All "
+                                        f"{len(items)} Items"), now)
             app_state.db.clear_items()
-            return (*refresh_inventory(), "🧹 Kitchen cleared.")
+            return (*refresh_inventory(), "🧹 Kitchen cleared.",
+                    gr.update(value=CLEAR_LABEL), 0.0)
 
         def do_save_staples(text):
             app_state.db.set_staples(parse_staples_text(text))
@@ -896,8 +925,10 @@ def _inventory_tab(app, app_state) -> None:
                            sel_state])
         remove_inv_btn.click(do_remove_inventory, [remove_pick],
                              [inv_table, remove_pick, inv_status])
-        clear_inv_btn.click(do_clear_inventory, None,
-                            [inv_table, remove_pick, inv_status])
+        clear_armed = gr.State(value=0.0)
+        clear_inv_btn.click(do_clear_inventory, [clear_armed],
+                            [inv_table, remove_pick, inv_status,
+                             clear_inv_btn, clear_armed])
         staples_btn.click(do_save_staples, [staples_box], [staples_status])
         app.load(refresh_inventory, None, [inv_table, remove_pick])
         # other tabs change the kitchen too ("I Cooked This", another browser

@@ -409,6 +409,18 @@ def scale_to_targets(recipe: dict, macro_data: dict, macro_targets: dict) -> dic
 scale_to_energy_target = scale_to_targets
 
 
+def targets_impossible(macro_targets: dict | None) -> bool:
+    """True when per-serving targets (verify format) can't all be met at once
+    (see pantry.targets.consistency_problem)."""
+    if not macro_targets:
+        return False
+    from pantry.targets import MACRO_KEYS, MacroTargets, consistency_problem
+    values = {k: macro_targets.get(k) for k in MACRO_KEYS if macro_targets.get(k)}
+    targets = MacroTargets(mode="per_meal", values=values,
+                           tolerance_pct=float(macro_targets.get("tolerance_pct", 10)))
+    return consistency_problem(targets) is not None
+
+
 def fit_servings(recipe: dict, servings: int | None) -> dict:
     """Force the requested serving count. Quantities are recipe totals, so a
     model that answers for a different count is rescaled exactly
@@ -546,6 +558,12 @@ def generate_recipe(
         if not fixable:
             # Only "unavailable" checks are left (missing key, no store ZIP,
             # service down): regenerating cannot fix configuration.
+            break
+        failed = {k for k, c in report.checks.items() if c.status == "failed"}
+        if failed == {"macros"} and targets_impossible(macro_targets):
+            # The targets can't add up (e.g. 600 kcal from 35 g protein +
+            # 10 g carbs + 5 g fat = ~225 kcal): no regeneration can pass,
+            # so don't make the cook wait for 2 more doomed attempts.
             break
         # Portion-size correction is exact math: rescale grams to the energy
         # target and re-verify before asking the model to try again.
