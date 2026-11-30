@@ -468,3 +468,12 @@ def test_cravings_refresh_resets_a_craving_you_no_longer_have(db):
     protein, carb = fn("Shrimp", "Any")
     assert protein["value"] == "Any"
     assert [v for _, v in protein["choices"]] == ["Any", "Eggs"]
+
+
+def test_home_hero_is_the_cookbook_cover_with_alt_text(monkeypatch, tmp_path):
+    import pantry.ui as ui
+    html = ui.hero_html()
+    assert 'id="pantry-hero-cover"' in html and "hero_cookbook.jpg" in html
+    assert "USDA nutrition guidance" in html          # alt text for screen readers
+    monkeypatch.setattr(ui, "ASSETS", tmp_path)        # image missing -> text hero
+    assert 'id="pantry-hero"' in ui.hero_html() and "Welcome home" in ui.hero_html()

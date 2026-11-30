@@ -110,6 +110,11 @@ body, .gradio-container { background:
   #F4F0E8 !important; }
 
 /* hero banner (your kitchen photo) */
+/* Home hero: the cookbook cover image */
+#pantry-hero-cover { border-radius: 24px; overflow: hidden; line-height: 0;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.22); animation: pantryRise .8s ease; }
+#pantry-hero-cover img { width: 100%; height: auto; max-height: 540px;
+  object-fit: cover; object-position: center 45%; display: block; }
 #pantry-hero { position: relative; border-radius: 24px; overflow: hidden;
   min-height: 250px; padding: 44px 48px; display: flex; flex-direction: column;
   justify-content: flex-end; color: #fff;
@@ -436,8 +441,22 @@ def _bg(url: str, overlay: str) -> str:
     return f"background-image: {overlay}, url('{url}');" if url else ""
 
 
+HERO_ALT = ("Pantry: The Cookbook. Delicious, practical recipes that are: "
+            "verified recipes; USDA nutrition guidance; real Kroger prices; "
+            "designed to reduce food waste.")
+
+
 def hero_html() -> str:
-    """The big Pantry hero (Home tab only)."""
+    """The Home hero: the "Pantry: The Cookbook" cover image (it already
+    carries the title and the four promises, so no text is laid over it;
+    the alt text repeats them for screen readers). Falls back to the
+    text-over-photo hero if the image file is missing."""
+    import html
+
+    cover = photo_url("hero_cookbook")
+    if cover:
+        return (f'<div id="pantry-hero-cover"><img src="{cover}" '
+                f'alt="{html.escape(HERO_ALT)}"></div>')
     return (
         f'<div id="pantry-hero" style="{_bg(photo_url("home"), _OVERLAY)}">'
         '<p class="eyebrow">Welcome home</p>'
