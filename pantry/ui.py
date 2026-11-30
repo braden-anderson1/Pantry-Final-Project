@@ -92,6 +92,7 @@ THEME = gr.themes.Base(
 SERIF = "'Playfair Display', 'Didot', 'Bodoni 72', Georgia, serif"
 
 CSS = """
+:root { color-scheme: light; }
 .gradio-container { max-width: 1120px !important; margin: 0 auto !important;
   padding-top: 18px !important; }
 body, .gradio-container { background:
@@ -188,9 +189,26 @@ CSS = (CSS.replace("SERIF", SERIF).replace("DARKGRAY", CU_DARK_GRAY)
        .replace("url('BOARD')", f"url('{BOARD_IMG}')"))
 # Playfair Display (free, Google Fonts) for headings; falls back to Didot /
 # Georgia offline.
+# The design is light-only (cream page, white cards). In a browser/OS set to
+# dark mode Gradio adds class "dark" to <body> and switches its text to
+# near-white -> white text on white cards. Keep the light theme always.
+FORCE_LIGHT = (
+    '<meta name="color-scheme" content="light">'
+    "<script>(function () {"
+    "  function light() {"
+    "    if (document.body && document.body.classList.contains('dark')) {"
+    "      document.body.classList.remove('dark'); } }"
+    "  function watch() { light(); new MutationObserver(light).observe("
+    "    document.body, {attributes: true, attributeFilter: ['class']}); }"
+    "  if (document.body) { watch(); }"
+    "  else { document.addEventListener('DOMContentLoaded', watch); }"
+    "})();</script>"
+)
+
 HEAD = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
         '<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:'
-        'ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">')
+        'ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">'
+        + FORCE_LIGHT)
 
 HEADER_HTML = (
     '<div id="pantry-hero">'
@@ -953,20 +971,21 @@ def _targets_tab(app, app_state) -> None:
                                          size="sm")
             targets_status = gr.Markdown("")
 
-        with gr.Group():
+        with gr.Column(elem_classes=["pantry-card"]):
             from pantry.diet import RULE_CHOICES
-            section("Diet & allergies")
+            section("🥗 Diet & Allergies")
             intro("Hard rules: a recipe that breaks one is regenerated, and "
                   "never shown as verified. The app only sees ingredient "
                   "names — always check labels for serious allergies.")
             initial_diet = app_state.db.get_diet()
             diet_rules_in = gr.CheckboxGroup(
-                RULE_CHOICES, value=initial_diet["rules"], label="Diet")
+                RULE_CHOICES, value=initial_diet["rules"], label="Diet Rules")
             diet_avoid_in = gr.Textbox(
                 value=", ".join(initial_diet["avoid"]),
-                label="Never use (allergies or dislikes, comma separated)",
+                label="🚫 Never Use (Allergies or Dislikes, Comma Separated)",
                 placeholder="e.g. peanuts, shellfish, cilantro")
-            save_diet_btn = gr.Button("Save diet", size="sm")
+            save_diet_btn = gr.Button("💾 Save Diet", variant="primary",
+                                      size="sm")
             diet_status = gr.Markdown("")
 
         with gr.Row():
