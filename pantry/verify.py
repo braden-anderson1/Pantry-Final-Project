@@ -56,6 +56,14 @@ def stock_grams(inventory_items) -> dict[str, float | None]:
     return stock
 
 
+def _servings_or_none(value) -> int | None:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
 @dataclass
 class CheckResult:
     status: str  # "ok" | "failed" | "unavailable"
@@ -77,6 +85,8 @@ class VerifyReport:
     # Ingredients the recipe needs that are not in the inventory (only
     # allowed when verify_recipe(allow_to_buy=True), e.g. meal plans).
     to_buy: list[str] = field(default_factory=list)
+    # Servings the recipe makes (for cost per serving).
+    servings: int | None = None
 
     def summary(self) -> str:
         states = ", ".join(f"{k}={v.status}" for k, v in self.checks.items())
@@ -432,4 +442,5 @@ def verify_recipe(
         sources=sources,
         cost_to_buy=cost_to_buy,
         to_buy=to_buy,
+        servings=_servings_or_none(servings),
     )

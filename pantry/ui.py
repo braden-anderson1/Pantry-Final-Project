@@ -11,7 +11,10 @@ import pandas as pd
 import gradio as gr
 
 from pantry.cook import (
+    BASE_CARBS,
+    BASE_PROTEINS,
     CookNowError,
+    unmet_cravings,
     format_report_markdown,
     format_recipe_markdown,
     generate_recipe,
@@ -29,64 +32,185 @@ CU_BLACK = "#000000"
 CU_DARK_GRAY = "#565A5C"
 CU_LIGHT_GRAY = "#A2A4A3"
 
+ASSETS = __import__("pathlib").Path(__file__).resolve().parent / "assets"
+
+
+def _image_url(filename: str) -> str:
+    """Photo as an inline data URL, so it works offline and needs no static
+    file serving. Missing file -> "" (the page just has no photo)."""
+    import base64
+
+    path = ASSETS / filename
+    if not path.exists():
+        return ""
+    data = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:image/jpeg;base64,{data}"
+
+
+KITCHEN_IMG = _image_url("kitchen.jpg")  # hero banner
+BOARD_IMG = _image_url("board.jpg")      # Cook Now banner
+
 THEME = gr.themes.Base(
     # first entry must be a Font object: launch() compares this theme with
     # the built-in ones font by font, and a plain string there crashes it
     font=[gr.themes.Font("Helvetica Neue"), "Helvetica", "Arial",
           "sans-serif"],
-    radius_size=gr.themes.sizes.radius_md,
+    radius_size=gr.themes.sizes.radius_lg,
 ).set(
-    body_background_fill="#F7F6F2",
-    body_text_color="#1A1A1A",
+    body_background_fill="#F4F0E8",
+    body_text_color="#1C1B19",
     body_text_color_subdued=CU_DARK_GRAY,
-    block_background_fill="#FFFFFF",
-    block_border_color="#E4E1D8",
+    block_background_fill="rgba(255,255,255,0.86)",
+    block_border_color="rgba(0,0,0,0.06)",
     block_label_text_color=CU_DARK_GRAY,
     block_title_text_color=CU_DARK_GRAY,
-    border_color_primary="#E4E1D8",
+    block_shadow="0 10px 30px rgba(28,27,25,0.07)",
+    border_color_primary="rgba(0,0,0,0.08)",
     color_accent=CU_GOLD,
-    color_accent_soft="#F4EEDD",
+    color_accent_soft="#F3ECD9",
     link_text_color="#7A6528",
-    button_primary_background_fill=CU_GOLD,
-    button_primary_background_fill_hover=CU_GOLD_DARK,
+    button_primary_background_fill=(
+        f"linear-gradient(135deg, #DCC890 0%, {CU_GOLD} 55%, {CU_GOLD_DARK} 100%)"),
+    button_primary_background_fill_hover=(
+        f"linear-gradient(135deg, {CU_GOLD} 0%, {CU_GOLD_DARK} 100%)"),
     button_primary_text_color=CU_BLACK,
-    button_primary_border_color=CU_GOLD,
+    button_primary_border_color="transparent",
     button_secondary_background_fill="#FFFFFF",
-    button_secondary_background_fill_hover="#F4EEDD",
-    button_secondary_text_color="#1A1A1A",
-    button_secondary_border_color=CU_LIGHT_GRAY,
+    button_secondary_background_fill_hover="#F7F1E1",
+    button_secondary_text_color="#1C1B19",
+    button_secondary_border_color="rgba(0,0,0,0.12)",
+    button_cancel_background_fill="#FFFFFF",
+    button_cancel_text_color="#9B2C2C",
+    button_cancel_border_color="rgba(155,44,44,0.35)",
     slider_color=CU_GOLD,
     checkbox_background_color_selected=CU_GOLD,
     checkbox_border_color_selected=CU_GOLD,
+    input_background_fill="#FFFFFF",
     input_border_color_focus=CU_GOLD,
 )
 
-CSS = f"""
-.gradio-container {{ max-width: 1080px !important; margin: 0 auto !important; }}
-#pantry-header {{
-  background: {CU_BLACK}; border-radius: 12px; padding: 22px 28px;
-  margin-bottom: 4px; border-bottom: 4px solid {CU_GOLD};
-}}
-#pantry-header h1 {{ color: {CU_GOLD}; margin: 0; font-size: 2rem;
-  letter-spacing: 0.02em; font-weight: 700; }}
-#pantry-header p {{ color: #E8E8E6; margin: 6px 0 0; font-size: 0.98rem; }}
-.pantry-banner {{ background: #FFF8E6; border-left: 4px solid {CU_GOLD};
-  border-radius: 8px; padding: 10px 14px; }}
-.pantry-intro p {{ color: {CU_DARK_GRAY}; margin: 2px 0 6px; }}
-.pantry-section h3 {{ margin: 6px 0 2px; color: #1A1A1A; }}
-button[role="tab"] {{ font-weight: 600; color: {CU_DARK_GRAY}; }}
-button[role="tab"][aria-selected="true"] {{ color: {CU_BLACK} !important;
-  border-bottom-color: {CU_GOLD} !important; }}
-button[role="tab"][aria-selected="true"]::after {{ background: {CU_GOLD} !important; }}
-footer {{ display: none !important; }}
+SERIF = "'Playfair Display', 'Didot', 'Bodoni 72', Georgia, serif"
+
+CSS = """
+.gradio-container { max-width: 1120px !important; margin: 0 auto !important;
+  padding-top: 18px !important; }
+body, .gradio-container { background:
+  radial-gradient(1200px 500px at 85% -10%, rgba(207,184,124,0.18), transparent 60%),
+  radial-gradient(900px 400px at -10% 10%, rgba(86,90,92,0.08), transparent 60%),
+  #F4F0E8 !important; }
+
+/* hero banner (your kitchen photo) */
+#pantry-hero { position: relative; border-radius: 24px; overflow: hidden;
+  min-height: 250px; padding: 44px 48px; display: flex; flex-direction: column;
+  justify-content: flex-end; color: #fff;
+  background: linear-gradient(100deg, rgba(0,0,0,0.86) 0%, rgba(0,0,0,0.62) 45%,
+      rgba(0,0,0,0.20) 100%), url('KITCHEN') center 35% / cover no-repeat, #111;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.25); animation: pantryRise .8s ease; }
+#pantry-hero .eyebrow { color: GOLD; letter-spacing: .28em; font-size: .78rem;
+  font-weight: 700; text-transform: uppercase; margin: 0 0 8px; }
+#pantry-hero h1 { font-family: SERIF; font-size: 3.4rem; line-height: 1.02;
+  margin: 0; color: #fff; font-weight: 700; letter-spacing: .01em; }
+#pantry-hero h1 span { color: GOLD; font-style: italic; }
+#pantry-hero p.tag { color: #EDEAE3; max-width: 560px; margin: 12px 0 18px;
+  font-size: 1.05rem; line-height: 1.5; }
+#pantry-hero .pills { display: flex; gap: 10px; flex-wrap: wrap; }
+#pantry-hero .pill { background: rgba(255,255,255,0.12); color: #fff;
+  border: 1px solid rgba(207,184,124,0.55); border-radius: 999px;
+  padding: 6px 14px; font-size: .85rem; backdrop-filter: blur(6px); }
+
+/* Cook Now banner (the food board photo) */
+.pantry-banner-photo { border-radius: 20px; overflow: hidden; min-height: 150px;
+  padding: 30px 34px; display: flex; flex-direction: column; justify-content: center;
+  background: linear-gradient(90deg, rgba(0,0,0,0.80) 0%, rgba(0,0,0,0.45) 55%,
+      rgba(0,0,0,0.05) 100%), url('BOARD') center 55% / cover no-repeat, #222;
+  color: #fff; animation: pantryRise .6s ease; }
+.pantry-banner-photo h2 { font-family: SERIF; color: #fff; margin: 0;
+  font-size: 2rem; }
+.pantry-banner-photo p { color: #EDEAE3; margin: 6px 0 0; }
+
+/* tabs as pills */
+div[role="tablist"] { gap: 2px; padding: 5px; margin: 18px 0 10px;
+  background: rgba(255,255,255,0.75); border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.06); border: none !important;
+  backdrop-filter: blur(8px); flex-wrap: wrap; }
+button[role="tab"] { border-radius: 999px !important; border: none !important;
+  padding: 7px 11px !important; font-weight: 600; font-size: .9rem !important;
+  color: DARKGRAY; white-space: nowrap;
+  transition: background .25s ease, color .25s ease, transform .2s ease; }
+button[role="tab"]:hover { background: #F3ECD9; color: #000; }
+button[role="tab"][aria-selected="true"] { background: #111 !important;
+  color: GOLD !important; }
+button[role="tab"]::after { display: none !important; }
+div[role="tabpanel"] { animation: pantryFade .45s ease; }
+
+/* cards, buttons, inputs */
+/* no backdrop-filter on blocks: it makes every card its own stacking layer
+   and the next card then covers dropdown menus */
+.block { transition: box-shadow .3s ease; }
+.option-list, ul.options { z-index: 1000 !important; }
+.pantry-card, .pantry-card .block, .pantry-card .form { overflow: visible !important; }
+button { transition: transform .15s ease, box-shadow .2s ease, background .2s ease !important; }
+button:hover:not([role="tab"]) { transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(0,0,0,0.10); }
+button.primary { font-weight: 700 !important; letter-spacing: .01em; }
+.pantry-section h3 { font-family: SERIF; font-size: 1.45rem; margin: 18px 0 2px;
+  color: #1C1B19; }
+.pantry-intro p { color: DARKGRAY; margin: 2px 0 8px; font-size: .98rem; }
+.pantry-banner { background: #FFF8E6; border-left: 4px solid GOLD;
+  border-radius: 12px; padding: 10px 14px; }
+.pantry-card { background: rgba(255,255,255,0.9); border-radius: 18px;
+  padding: 18px 22px !important; box-shadow: 0 12px 30px rgba(0,0,0,0.06);
+  animation: pantryFade .5s ease; }
+.pantry-card h3 { font-family: SERIF; }
+.gr-accordion, .accordion { border-radius: 16px !important; }
+/* one font everywhere: tables default to a monospace font */
+table, table *, .table-wrap, .cell-wrap, input, textarea {
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif !important; }
+th, th * { font-weight: 700 !important; color: #1C1B19; }
+footer { display: none !important; }
+
+@keyframes pantryFade { from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; } }
+@keyframes pantryRise { from { opacity: 0; transform: translateY(16px) scale(.99); }
+  to { opacity: 1; transform: none; } }
+/* animations never hide content: no fill-mode, so if the browser delays
+   them (background tab) everything is still visible */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (max-width: 700px) {
+  #pantry-hero { padding: 28px 24px; min-height: 200px; }
+  #pantry-hero h1 { font-size: 2.4rem; } }
 """
+# placeholders first, photos LAST: image data could contain "GOLD" etc.
+CSS = (CSS.replace("SERIF", SERIF).replace("DARKGRAY", CU_DARK_GRAY)
+       .replace("GOLD", CU_GOLD)
+       .replace("url('KITCHEN')", f"url('{KITCHEN_IMG}')")
+       .replace("url('BOARD')", f"url('{BOARD_IMG}')"))
+# Playfair Display (free, Google Fonts) for headings; falls back to Didot /
+# Georgia offline.
+HEAD = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
+        '<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:'
+        'ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">')
 
 HEADER_HTML = (
-    '<div id="pantry-header">'
-    "<h1>Pantry</h1>"
-    "<p>Cook from what you already have. Every recipe is checked against "
-    "your kitchen, real nutrition data and real store prices.</p>"
+    '<div id="pantry-hero">'
+    '<p class="eyebrow">Your kitchen, verified</p>'
+    "<h1>Pantry<span>.</span></h1>"
+    '<p class="tag">Cook beautifully from what you already have. Every '
+    "recipe is checked against your kitchen, real USDA nutrition and real "
+    "store prices.</p>"
+    '<div class="pills"><span class="pill">✅ Verified Recipes</span>'
+    '<span class="pill">🥦 USDA Nutrition</span>'
+    '<span class="pill">🛒 Real Kroger Prices</span>'
+    '<span class="pill">♻️ Less Food Waste</span></div>'
     "</div>"
+)
+
+COOK_BANNER_HTML = (
+    '<div class="pantry-banner-photo">'
+    "<h2>What Are You Craving Tonight?</h2>"
+    "<p>Pick a craving and a mood. Pantry builds it from what's in your "
+    "kitchen, then checks every number.</p></div>"
 )
 
 
@@ -99,17 +223,21 @@ def section(title: str) -> None:
     gr.Markdown(f"### {title}", elem_classes=["pantry-section"])
 
 
+# Data keys (what the database and code use) and the column titles people see.
 EDITOR_COLUMNS = ["name", "quantity", "unit", "days_left", "storage"]
+EDITOR_HEADERS = ["Name", "Quantity", "Unit", "Days Left", "Storage"]
 INVENTORY_COLUMNS = ["id", "name", "quantity", "unit", "days_left", "storage", "source"]
+INVENTORY_HEADERS = ["ID", "Name", "Quantity", "Unit", "Days Left", "Storage", "Source"]
+_HEADER_TO_KEY = {h: k for h, k in zip(INVENTORY_HEADERS, INVENTORY_COLUMNS)}
 
 TABS = [
-    "Inventory",
-    "Cook Now",
-    "Reverse Engineer",
-    "Meal Plan & Groceries",
-    "Targets & Budget",
-    "Saved",
-    "Settings/Help",
+    "🧺 Inventory",
+    "🍳 Cook Now",
+    "📸 Reverse Engineer",
+    "🗓️ Meal Plan & Groceries",
+    "🎯 Targets & Budget",
+    "📚 Saved",
+    "⚙️ Settings & Help",
 ]
 
 VISION_UNAVAILABLE = (
@@ -140,9 +268,9 @@ def friendly_error(action: str, exc: Exception) -> str:
 # -- pure helpers ------------------------------------------------------------
 
 def candidates_to_df(candidates: list[dict]) -> pd.DataFrame:
-    rows = [{c: (cand.get(c) if c != "name" else cand.get("name")) for c in EDITOR_COLUMNS}
+    rows = [{h: cand.get(c) for c, h in zip(EDITOR_COLUMNS, EDITOR_HEADERS)}
             for cand in candidates]
-    return pd.DataFrame(rows, columns=EDITOR_COLUMNS)
+    return pd.DataFrame(rows, columns=EDITOR_HEADERS)
 
 
 def df_to_rows(df: pd.DataFrame) -> list[dict]:
@@ -150,6 +278,7 @@ def df_to_rows(df: pd.DataFrame) -> list[dict]:
         return []
     out = []
     for rec in df.to_dict("records"):
+        rec = {_HEADER_TO_KEY.get(k, k): v for k, v in rec.items()}
         if _is_blank(rec.get("name")):
             continue
         out.append({c: rec.get(c) for c in EDITOR_COLUMNS})
@@ -185,65 +314,82 @@ def selected_indices(evt: gr.SelectData) -> list[int]:
 
 
 def empty_editor() -> pd.DataFrame:
-    return pd.DataFrame(columns=EDITOR_COLUMNS)
+    return pd.DataFrame(columns=EDITOR_HEADERS)
+
+
+def inventory_df(items: list[dict]) -> pd.DataFrame:
+    """Confirmed items with capitalized column titles and values."""
+    df = pd.DataFrame(items, columns=INVENTORY_COLUMNS)
+    for col in ("storage", "source"):
+        df[col] = df[col].map(lambda v: str(v).title() if isinstance(v, str) else v)
+    return df.rename(columns=dict(zip(INVENTORY_COLUMNS, INVENTORY_HEADERS)))
 
 
 # -- Inventory tab -----------------------------------------------------------
 
 def _inventory_tab(app, app_state) -> None:
-    with gr.Tab("Inventory"):
-        intro("Tell Pantry what's in your kitchen. Snap a photo or type items "
+    with gr.Tab(TABS[0]):
+        intro("Tell Pantry what's in your kitchen. Snap a photo or type it "
               "in, check the list, then save it.")
-        section("1 · Add photos (optional)")
-        upload = gr.File(
-            label="Fridge / pantry photos (JPG or PNG, one or more)",
-            file_count="multiple",
-            file_types=["image"],
-            height=150,
-        )
-        with gr.Row():
-            scan_btn = gr.Button("Scan photos", variant="primary", scale=0,
-                                 min_width=220)
+        with gr.Row(equal_height=True):
+            with gr.Column(elem_classes=["pantry-card"]):
+                section("📸 Snap Your Fridge")
+                intro("Upload photos of your fridge, freezer or pantry and "
+                      "Pantry lists what it sees.")
+                upload = gr.File(
+                    label="Fridge & Pantry Photos (JPG or PNG)",
+                    file_count="multiple",
+                    file_types=["image"],
+                    height=130,
+                )
+                scan_btn = gr.Button("📸 Scan Photos", variant="primary")
+            with gr.Column(elem_classes=["pantry-card"]):
+                section("✍️ Or Enter It Yourself")
+                intro("No photo? Add a row for each item and type its name, "
+                      "amount and unit (g, kg, lb, oz, cups, each…).")
+                add_row_btn = gr.Button("➕ Add a Row", variant="secondary")
+                intro("Tip: \"Days Left\" is how long until it spoils. Pantry "
+                      "uses it to cook the oldest food first.")
 
-        section("2 · Check the list")
-        intro("Fix anything the scan got wrong, or add rows by hand. "
-              "Only what you save here is used for recipes.")
+        section("📝 Check Your List")
+        intro("Fix anything the scan got wrong. Only what you save is used "
+              "for recipes.")
         editor = gr.Dataframe(
             value=empty_editor(),
-            headers=EDITOR_COLUMNS,
+            headers=EDITOR_HEADERS,
             datatype=EDITOR_DATATYPES,  # numbers must be typeable
             interactive=True,
-            label="Scan results — edit, add, or delete before confirming",
+            label="Your List — Edit, Add or Delete Before Saving",
         )
         with gr.Row():
-            add_row_btn = gr.Button("+ Add row", size="sm")
-            remove_btn = gr.Button("Remove selected rows", size="sm")
-            clear_btn = gr.Button("Clear list", size="sm")
-        confirm_btn = gr.Button("Save to my kitchen", variant="primary")
+            remove_btn = gr.Button("🗑️ Remove Selected Rows", size="sm")
+            clear_btn = gr.Button("↺ Clear List", size="sm")
+        confirm_btn = gr.Button("✅ Save to My Kitchen", variant="primary")
         scan_status = gr.Markdown("")
 
-        section("3 · My kitchen")
-        intro("Click rows to select them (click again to unselect).")
+        section("🧺 My Kitchen")
+        intro("Everything Pantry cooks with. Click rows to select them "
+              "(click again to unselect).")
         inv_table = gr.Dataframe(
-            headers=INVENTORY_COLUMNS,
+            headers=INVENTORY_HEADERS,
             interactive=False,
-            label="Confirmed items",
+            label="Confirmed Items",
         )
         with gr.Row():
-            remove_inv_btn = gr.Button("Remove selected", size="sm")
-            clear_inv_btn = gr.Button("Clear everything", size="sm",
+            remove_inv_btn = gr.Button("🗑️ Remove Selected", size="sm")
+            clear_inv_btn = gr.Button("🧹 Clear Everything", size="sm",
                                       variant="stop")
         inv_status = gr.Markdown("")
 
-        with gr.Accordion("Pantry staples (always available)", open=False):
-            intro("Items you always have, like salt, water and cooking oil. "
-                  "One per line or comma-separated.")
+        with gr.Accordion("🧂 Pantry Staples (Always Available)", open=False):
+            intro("Things you always have, like salt, water and cooking oil. "
+                  "One per line or separated by commas.")
             staples_box = gr.Textbox(
                 value=", ".join(app_state.db.get_staples()),
                 lines=3,
                 label="Staples",
             )
-            staples_btn = gr.Button("Save staples", size="sm")
+            staples_btn = gr.Button("💾 Save Staples", size="sm")
             staples_status = gr.Markdown("")
 
         # -- wiring ---------------------------------------------------------
@@ -251,9 +397,7 @@ def _inventory_tab(app, app_state) -> None:
         inv_sel_state = gr.State(value=[])
 
         def refresh_inventory() -> pd.DataFrame:
-            return pd.DataFrame(
-                app_state.db.list_items(), columns=INVENTORY_COLUMNS
-            )
+            return inventory_df(app_state.db.list_items())
 
         def do_scan(paths, current_df, selected):
             if not paths:
@@ -272,9 +416,9 @@ def _inventory_tab(app, app_state) -> None:
                 return current_df, friendly_error("scan the photos", exc), selected
 
         def do_add_row(current_df):
-            row = pd.DataFrame([{"name": "", "quantity": None, "unit": "",
-                                 "days_left": None, "storage": ""}],
-                               columns=EDITOR_COLUMNS)
+            row = pd.DataFrame([{"Name": "", "Quantity": None, "Unit": "",
+                                 "Days Left": None, "Storage": ""}],
+                               columns=EDITOR_HEADERS)
             if current_df is None or len(current_df) == 0:
                 return row
             return pd.concat([current_df, row], ignore_index=True)
@@ -311,7 +455,8 @@ def _inventory_tab(app, app_state) -> None:
                 if table_df is None or not 0 <= i < len(table_df):
                     continue
                 try:
-                    item_id = int(table_df.iloc[i]["id"])
+                    row = table_df.iloc[i]
+                    item_id = int(row["ID"] if "ID" in row.index else row["id"])
                 except (KeyError, TypeError, ValueError):
                     continue
                 app_state.db.delete_item(item_id)
@@ -369,67 +514,89 @@ def format_report_markdown(report) -> str:
 # -- Cook Now tab ------------------------------------------------------------
 
 def _cook_tab(app, app_state) -> None:
-    with gr.Tab("Cook Now") as cook_tab:
-        intro("A recipe made only from what's in your kitchen, checked "
-              "against your inventory, USDA nutrition and Kroger prices.")
-        gr.Markdown("### What are you in the mood for? _(all optional)_")
-        with gr.Row():
-            base_dd = gr.Dropdown(
-                label="Build it around (pick 0+ items from your pantry)",
-                choices=[], multiselect=True, interactive=True)
-            request_box = gr.Textbox(
-                label="Anything else?",
-                placeholder="e.g. potato with some protein, something "
-                            "taco-like, a quick breakfast")
-        with gr.Row():
-            servings_in = gr.Number(
-                value=2, minimum=1, maximum=12, precision=0,
-                label="Servings (how many people you're cooking for)")
-            surprise_chk = gr.Checkbox(
-                value=False,
-                label="🎲 Surprise me (something less obvious)")
-        targets_md = gr.Markdown("")
-        with gr.Row():
-            heat_slider = gr.Slider(
-                minimum=0, maximum=5, step=1, value=1,
-                label="Spiciness (0 = mild, 5 = very spicy)", scale=2,
-            )
-            use_soon = gr.Checkbox(
-                value=False, label="Use what spoils first", scale=1,
-            )
-            generate_btn = gr.Button("Make me a recipe", variant="primary",
-                                     scale=1)
+    with gr.Tab(TABS[1]) as cook_tab:
+        gr.HTML(COOK_BANNER_HTML)
+        with gr.Column(elem_classes=["pantry-card"]):
+            section("🍽️ Your Cravings")
+            with gr.Row():
+                protein_in = gr.Dropdown(BASE_PROTEINS, value="Any",
+                                         label="🥩 Base Protein")
+                carb_in = gr.Dropdown(BASE_CARBS, value="Any",
+                                      label="🍚 Base Carb")
+                servings_in = gr.Slider(minimum=1, maximum=8, step=1, value=2,
+                                        label="👥 Servings")
+            with gr.Row():
+                base_dd = gr.Dropdown(
+                    label="🥔 Build It Around (Items From Your Kitchen)",
+                    choices=[], multiselect=True, interactive=True)
+                request_box = gr.Textbox(
+                    label="💭 Anything Else?",
+                    placeholder="e.g. potato with some protein, something "
+                                "taco-like, a quick breakfast")
+                surprise_chk = gr.Checkbox(
+                    value=False, label="🎲 Surprise Me")
+            targets_md = gr.Markdown("", elem_classes=["pantry-intro"])
+            section("🎚️ Your Mood")
+            with gr.Row():
+                heat_slider = gr.Slider(
+                    minimum=0, maximum=5, step=1, value=1,
+                    label="🌶️ Spiciness (0–5)",
+                )
+                flavor_in = gr.Slider(
+                    minimum=0, maximum=4, step=1, value=3,
+                    label="🍯 Sweet ↔ Savory 🧂",
+                )
+                minutes_in = gr.Slider(
+                    minimum=10, maximum=120, step=5, value=45,
+                    label="⏱️ Max Cooking Time (Minutes)",
+                )
+            with gr.Row():
+                use_soon = gr.Checkbox(
+                    value=False, label="♻️ Use What Spoils First", scale=2,
+                )
+                clear_recipe_btn = gr.Button("↺ Clear", variant="secondary",
+                                             scale=1)
+                generate_btn = gr.Button("✨ Make Me a Recipe",
+                                         variant="primary", scale=2)
         status = gr.Markdown("")
         with gr.Row():
-            with gr.Column(scale=3):
-                recipe_md = gr.Markdown("_No recipe yet._")
-            with gr.Column(scale=2):
-                report_md = gr.Markdown("")
+            with gr.Column(scale=3, elem_classes=["pantry-card"]):
+                recipe_md = gr.Markdown("_Your recipe will appear here._")
+            with gr.Column(scale=2, elem_classes=["pantry-card"]):
+                report_md = gr.Markdown("_The verification report will "
+                                        "appear here._")
+        with gr.Row():
+            cooked_btn = gr.Button(
+                "🍳 I Cooked This — Take It Out of My Kitchen", size="sm")
+        cooked_md = gr.Markdown("")
 
-        with gr.Accordion("Change an ingredient", open=False):
+        with gr.Accordion("🔄 Change an Ingredient", open=False):
             intro("Swap an ingredient for something you have, or remove it. "
                   "The recipe is rewritten and checked again.")
             with gr.Row():
                 sub_ingredient = gr.Dropdown(
-                    label="Recipe ingredient", choices=[], interactive=True)
+                    label="Recipe Ingredient", choices=[], interactive=True)
                 sub_replacement = gr.Dropdown(
-                    label="Replace with (from your inventory)", choices=[],
+                    label="Replace With (From Your Kitchen)", choices=[],
                     interactive=True)
             with gr.Row():
-                swap_btn = gr.Button("Swap", size="sm")
-                remove_btn = gr.Button("Remove", size="sm")
-                suggest_btn = gr.Button("Suggest swaps from my kitchen",
+                swap_btn = gr.Button("🔄 Swap", size="sm")
+                remove_btn = gr.Button("➖ Remove", size="sm")
+                suggest_btn = gr.Button("💡 Suggest Swaps From My Kitchen",
                                         size="sm")
             sub_status = gr.Markdown("")
             subs_md = gr.Markdown("")
 
-        with gr.Accordion("Make it cheaper", open=False):
+        with gr.Accordion("💸 Make It Cheaper", open=False):
             intro("Cheaper ingredient swaps, each re-checked for price and "
                   "nutrition.")
-            swaps_btn = gr.Button("Find cheaper swaps", size="sm")
+            swaps_btn = gr.Button("💸 Find Cheaper Swaps", size="sm")
             swaps_md = gr.Markdown("")
 
         recipe_state = gr.State(value=None)
+        # True once this recipe was deducted, so a double click can't
+        # subtract the ingredients twice
+        cooked_state = gr.State(value=False)
 
         def recipe_choices(recipe):
             if not recipe:
@@ -443,6 +610,13 @@ def _cook_tab(app, app_state) -> None:
             return gr.update(choices=choices, value=None)
 
         def targets_summary():
+            from pantry.diet import describe, is_active
+            diet = app_state.db.get_diet()
+            diet_txt = (f"\n\n🥗 Diet: **{describe(diet)}** — every recipe is "
+                        "checked against it." if is_active(diet) else "")
+            return _macro_summary() + diet_txt
+
+        def _macro_summary():
             targets = app_state.db.get_targets()
             if not targets:
                 return ("_Macro targets: off — set calories/protein/carbs/"
@@ -462,7 +636,9 @@ def _cook_tab(app, app_state) -> None:
             keep = [s for s in (selected or []) if s in names]
             return gr.update(choices=names, value=keep), targets_summary()
 
-        def do_generate(heat, soon, bases, request, servings, surprise):
+        def do_generate(heat, soon, protein="Any", carb="Any", flavor=3,
+                        minutes=None, servings=None, bases=None, request="",
+                        surprise=False):
             if app_state.clients is None:
                 return ("⚠️ " + VISION_UNAVAILABLE, "_No recipe yet._", "",
                         dropdown_update([]), dropdown_update([]), None)
@@ -477,12 +653,22 @@ def _cook_tab(app, app_state) -> None:
                     heat=int(heat or 0), use_soon=bool(soon),
                     macro_targets=app_state.db.get_targets() or None,
                     budget=app_state.db.get_budget(),
-                    servings=servings, must_include=list(bases or []),
-                    request=request or "", surprise=bool(surprise))
+                    preferences={"protein": protein, "carb": carb,
+                                 "flavor": flavor, "max_minutes": minutes,
+                                 "servings": servings},
+                    must_include=list(bases or []),
+                    request=request or "", surprise=bool(surprise),
+                    diet=app_state.db.get_diet())
                 report = reports[-1]
                 msg = ("✅ Recipe generated." if report.passed else
                        f"⚠️ Recipe generated but **UNVERIFIED** after "
                        f"{len(reports)} attempt(s) — errors shown below.")
+                missing = unmet_cravings(recipe, {"protein": protein,
+                                                  "carb": carb})
+                if missing:
+                    msg += (" 🔎 No " + " or ".join(m.lower() for m in missing)
+                            + " in your kitchen, so Pantry used the closest "
+                            "thing you have.")
                 return (msg, format_recipe_markdown(recipe, report,
                                                     include_report=False),
                         format_report_markdown(report),
@@ -524,7 +710,8 @@ def _cook_tab(app, app_state) -> None:
                     app_state.clients, app_state.db, current,
                     instruction,
                     macro_targets=app_state.db.get_targets() or None,
-                    budget=app_state.db.get_budget())
+                    budget=app_state.db.get_budget(),
+                    diet=app_state.db.get_diet())
                 report = reports[-1]
                 msg = ("✅ Revised and verified." if report.passed else
                        "⚠️ Revision **UNVERIFIED** — errors below.")
@@ -587,11 +774,53 @@ def _cook_tab(app, app_state) -> None:
             except Exception as exc:
                 return friendly_error("check cheaper swaps", exc)
 
+        def do_cooked(current, already, selected):
+            from pantry.consume import cook_recipe
+            if not current:
+                return "Make a recipe first.", already, gr.update()
+            if already:
+                return ("Already taken out of your kitchen — make a new "
+                        "recipe to cook again."), True, gr.update()
+            try:
+                plan = cook_recipe(app_state.db, current)
+            except Exception as exc:
+                return friendly_error("update your inventory", exc), False, \
+                    gr.update()
+            if not plan["lines"]:
+                msg = ("Nothing to take out — this recipe only used "
+                       "staples.")
+            else:
+                msg = "\n".join(["**Updated your kitchen:**", "",
+                                 *plan["lines"]])
+            names = inventory_choices()
+            keep = [x for x in (selected or []) if x in names]
+            return msg, True, gr.update(choices=names, value=keep)
+
+        cooked_btn.click(do_cooked, [recipe_state, cooked_state, base_dd],
+                         [cooked_md, cooked_state, base_dd])
+        # a new or revised recipe hasn't been cooked yet
+        for btn in (generate_btn, swap_btn, remove_btn,
+                    clear_recipe_btn):
+            btn.click(lambda: ("", False), None, [cooked_md, cooked_state])
+
         generate_btn.click(do_generate,
-                           [heat_slider, use_soon, base_dd, request_box,
-                            servings_in, surprise_chk],
+                           [heat_slider, use_soon, protein_in, carb_in,
+                            flavor_in, minutes_in, servings_in,
+                            base_dd, request_box, surprise_chk],
                            [status, recipe_md, report_md, sub_ingredient,
                             sub_replacement, recipe_state])
+
+        def do_clear_recipe():
+            """Start over: drop the recipe and everything derived from it."""
+            return ("", "_Your recipe will appear here._",
+                    "_The verification report will appear here._",
+                    dropdown_update([]), dropdown_update([]), None,
+                    "", "", "")
+
+        clear_recipe_btn.click(do_clear_recipe, None,
+                               [status, recipe_md, report_md, sub_ingredient,
+                                sub_replacement, recipe_state, sub_status,
+                                subs_md, swaps_md])
         # inventory and targets change on other tabs: refresh on entry
         cook_tab.select(refresh_prefs, [base_dd], [base_dd, targets_md])
         app.load(refresh_prefs, [base_dd], [base_dd, targets_md])
@@ -616,14 +845,15 @@ def _reverse_tab(app, app_state) -> None:
     from pantry.reverse import reverse_engineer, to_buy_list
     from pantry.scan import image_to_data_url
 
-    with gr.Tab("Reverse Engineer"):
+    with gr.Tab(TABS[2]):
+        section("📸 Recreate a Restaurant Dish")
         intro("Loved a restaurant dish? Upload a photo and get a home version, "
               "plus what you already have and what to buy.")
         with gr.Row():
             with gr.Column(scale=2):
-                upload = gr.File(label="Dish photo (JPG or PNG)",
+                upload = gr.File(label="Dish Photo (JPG or PNG)",
                                  file_count="single", file_types=["image"])
-                rev_btn = gr.Button("Make it at home", variant="primary")
+                rev_btn = gr.Button("🍽️ Make It at Home", variant="primary")
                 status = gr.Markdown("")
                 dish_md = gr.Markdown("")
                 comparison_md = gr.Markdown("")
@@ -695,22 +925,23 @@ def _targets_tab(app, app_state) -> None:
 
     def refresh_target_controls():
         stored = load_target_fields()
-        modes = {"none": "disabled", "per_meal": "per meal", "daily": "daily"}
-        return (modes.get(stored.mode, "disabled"),
+        modes = {"none": "Off", "per_meal": "Per Meal", "daily": "Daily"}
+        return (modes.get(stored.mode, "Off"),
                 *(stored.values.get(k, 0) for k in
                   ("energy_kcal", "protein_g", "carbs_g", "fat_g")),
                 stored.tolerance_pct)
 
     initial_targets = refresh_target_controls()
-    with gr.Tab("Targets & Budget"):
+    with gr.Tab(TABS[4]):
+        section("🎯 Goals & Budget")
         intro("Optional. Set these and every recipe is held to them.")
-        with gr.Group():
-            section("Nutrition goals")
+        with gr.Column(elem_classes=["pantry-card"]):
+            section("🎯 Nutrition Goals")
             intro("Recipes that miss these (per serving, within the "
                   "tolerance) are marked UNVERIFIED. Daily goals are split "
                   "across 3 meals.")
-            mode = gr.Radio(["disabled", "per meal", "daily"],
-                            value=initial_targets[0], label="Target mode")
+            mode = gr.Radio(["Off", "Per Meal", "Daily"],
+                            value=initial_targets[0], label="Target Mode")
             with gr.Row():
                 kcal_in = gr.Number(value=initial_targets[1], minimum=0, label="Calories")
                 protein_in = gr.Number(value=initial_targets[2], minimum=0, label="Protein (g)")
@@ -718,26 +949,42 @@ def _targets_tab(app, app_state) -> None:
                 fat_in = gr.Number(value=initial_targets[4], minimum=0, label="Fat (g)")
             tolerance_in = gr.Slider(minimum=1, maximum=30, value=initial_targets[5], step=1,
                                      label="Tolerance (%)")
-            save_targets_btn = gr.Button("Save goals", variant="primary",
+            save_targets_btn = gr.Button("Save Goals", variant="primary",
                                          size="sm")
             targets_status = gr.Markdown("")
 
+        with gr.Group():
+            from pantry.diet import RULE_CHOICES
+            section("Diet & allergies")
+            intro("Hard rules: a recipe that breaks one is regenerated, and "
+                  "never shown as verified. The app only sees ingredient "
+                  "names — always check labels for serious allergies.")
+            initial_diet = app_state.db.get_diet()
+            diet_rules_in = gr.CheckboxGroup(
+                RULE_CHOICES, value=initial_diet["rules"], label="Diet")
+            diet_avoid_in = gr.Textbox(
+                value=", ".join(initial_diet["avoid"]),
+                label="Never use (allergies or dislikes, comma separated)",
+                placeholder="e.g. peanuts, shellfish, cilantro")
+            save_diet_btn = gr.Button("Save diet", size="sm")
+            diet_status = gr.Markdown("")
+
         with gr.Row():
-            with gr.Group():
-                section("Budget")
+            with gr.Column(elem_classes=["pantry-card"]):
+                section("💰 Budget")
                 intro("Most a recipe should cost (0 = no limit).")
                 budget_in = gr.Number(value=load_budget(), minimum=0,
-                                      label="Budget per recipe ($)")
-                save_budget_btn = gr.Button("Save budget", size="sm")
+                                      label="Budget per Recipe ($)")
+                save_budget_btn = gr.Button("Save Budget", size="sm")
                 budget_status = gr.Markdown("")
-            with gr.Group():
-                section("Store for prices")
+            with gr.Column(elem_classes=["pantry-card"]):
+                section("🏪 Store for Prices")
                 intro("Kroger store nearest this ZIP. Empty = the one in .env.")
                 zip_box = gr.Textbox(
                     value=app_state.db.get_kroger_zip() or "",
-                    label="ZIP code for store prices", placeholder="e.g. 80202",
+                    label="Store ZIP Code", placeholder="e.g. 80202",
                 )
-                save_zip_btn = gr.Button("Save store ZIP", size="sm")
+                save_zip_btn = gr.Button("Save Store ZIP", size="sm")
                 zip_status = gr.Markdown("")
 
         def do_save_zip(zip_code):
@@ -757,10 +1004,11 @@ def _targets_tab(app, app_state) -> None:
                 return f"⚠️ ZIP saved, but store lookup failed: {exc}"
 
         def do_save_targets(mode_val, kcal, protein, carbs, fat, tolerance):
-            mode_map = {"disabled": "none", "per meal": "per_meal",
-                        "daily": "daily"}
+            mode_map = {"Off": "none", "Per Meal": "per_meal", "Daily": "daily",
+                        # older lowercase values
+                        "disabled": "none", "per meal": "per_meal"}
             targets = MacroTargets(
-                mode=mode_map.get(mode_val or "disabled", "none"),
+                mode=mode_map.get(mode_val or "Off", "none"),
                 values={"energy_kcal": float(kcal or 0),
                         "protein_g": float(protein or 0),
                         "carbs_g": float(carbs or 0),
@@ -784,6 +1032,22 @@ def _targets_tab(app, app_state) -> None:
             return (f"✅ Budget ${b['max_cost']:.2f} per recipe saved."
                     if b else "Budget cleared.")
 
+        def do_save_diet(rules, avoid_text):
+            from pantry.diet import describe, is_active, parse_avoid
+            app_state.db.set_diet({"rules": list(rules or []),
+                                   "avoid": parse_avoid(avoid_text)})
+            diet = app_state.db.get_diet()
+            if not is_active(diet):
+                return "Diet rules cleared."
+            return f"✅ Saved: {describe(diet)}."
+
+        def load_diet():
+            diet = app_state.db.get_diet()
+            return diet["rules"], ", ".join(diet["avoid"])
+
+        save_diet_btn.click(do_save_diet, [diet_rules_in, diet_avoid_in],
+                            [diet_status])
+        app.load(load_diet, None, [diet_rules_in, diet_avoid_in])
         save_zip_btn.click(do_save_zip, [zip_box], [zip_status])
         save_targets_btn.click(do_save_targets,
                                [mode, kcal_in, protein_in, carbs_in, fat_in,
@@ -803,31 +1067,71 @@ def _plan_tab(app, app_state):
     from pantry.cook import generate_recipe
     from pantry.grocery import build_shopping_list
 
-    with gr.Tab("Meal Plan & Groceries"):
-        intro("Plan one meal a day for up to a week, then get one shopping "
-              "list without the things you already have, grouped by aisle.")
-        with gr.Row(equal_height=True):
-            days = gr.Slider(minimum=1, maximum=7, step=1, value=3,
-                             label="Days of meals")
-            plan_heat = gr.Slider(minimum=0, maximum=5, step=1, value=1,
-                                  label="Spiciness")
-        with gr.Row():
-            plan_soon = gr.Checkbox(value=False, label="Use what spoils first")
-            plan_buy = gr.Checkbox(
-                value=True,
-                label="Allow a few new ingredients to buy (fills the "
-                      "shopping list)")
-        plan_btn = gr.Button("Plan my meals", variant="primary")
+    with gr.Tab(TABS[3]) as plan_tab:
+        section("🗓️ Plan Your Week")
+        intro("One meal a day for up to a week, then a single shopping list "
+              "without the things you already have, grouped by aisle.")
+        with gr.Column(elem_classes=["pantry-card"]):
+            with gr.Row():
+                days = gr.Slider(minimum=1, maximum=7, step=1, value=3,
+                                 label="📅 Days of Meals")
+                plan_servings = gr.Slider(minimum=1, maximum=8, step=1,
+                                          value=2,
+                                          label="👥 Servings per Meal")
+                plan_minutes = gr.Slider(minimum=10, maximum=120, step=5,
+                                         value=45,
+                                         label="⏱️ Max Cooking Time (Minutes)")
+            with gr.Row():
+                plan_heat = gr.Slider(minimum=0, maximum=5, step=1, value=1,
+                                      label="🌶️ Spiciness (0–5)")
+                plan_flavor = gr.Slider(
+                    minimum=0, maximum=4, step=1, value=3,
+                    label="🍯 Sweet ↔ Savory 🧂")
+            with gr.Row():
+                plan_protein = gr.Dropdown(BASE_PROTEINS, value="Any",
+                                           label="🥩 Base Protein")
+                plan_carb = gr.Dropdown(BASE_CARBS, value="Any",
+                                        label="🍚 Base Carb")
+                plan_feature = gr.Dropdown(
+                    label="🥔 Work These In Somewhere", choices=[],
+                    multiselect=True, interactive=True)
+            plan_request = gr.Textbox(
+                label="💭 Anything Else?",
+                placeholder="e.g. quick weeknight dinners, one pasta night")
+            with gr.Row():
+                plan_soon = gr.Checkbox(value=False,
+                                        label="♻️ Use What Spoils First")
+                plan_buy = gr.Checkbox(
+                    value=True,
+                    label="🛒 Allow a Few New Ingredients to Buy")
+        plan_btn = gr.Button("🗓️ Plan My Meals", variant="primary")
         plan_status = gr.Markdown("")
         with gr.Row():
-            with gr.Column():
-                plan_md = gr.Markdown("_No plan yet._")
-            with gr.Column():
-                list_btn = gr.Button("Build shopping list", variant="secondary")
+            with gr.Column(elem_classes=["pantry-card"]):
+                plan_md = gr.Markdown("_Your meal plan will appear here._")
+            with gr.Column(elem_classes=["pantry-card"]):
+                list_btn = gr.Button("🛒 Build Shopping List",
+                                     variant="secondary")
                 list_md = gr.Markdown("")
         plan_state = gr.State(value=[])  # list of {recipe, report}
 
-        def do_plan(days_n, heat, soon, allow_buy=True):
+        def plan_request_text(feature, request):
+            parts = []
+            if request and request.strip():
+                parts.append(request.strip())
+            if feature:
+                parts.append("work these in somewhere across the plan (not "
+                             "necessarily today): " + ", ".join(feature))
+            return "; ".join(parts)
+
+        def refresh_feature(selected):
+            names = [i["name"] for i in app_state.db.list_items()]
+            keep = [x for x in (selected or []) if x in names]
+            return gr.update(choices=names, value=keep)
+
+        def do_plan(days_n, heat, soon, allow_buy=True, servings=None,
+                    minutes=None, flavor=3, protein="Any", carb="Any",
+                    feature=None, request=""):
             if app_state.clients is None:
                 return "⚠️ " + VISION_UNAVAILABLE, "_No plan yet._", []
             if not app_state.db.list_items():
@@ -846,6 +1150,11 @@ def _plan_tab(app, app_state):
                         avoid_titles=[e["recipe"].get("title", "")
                                       for e in entries],
                         allow_to_buy=bool(allow_buy),
+                        preferences={"protein": protein, "carb": carb,
+                                     "flavor": flavor, "max_minutes": minutes,
+                                     "servings": servings},
+                        request=plan_request_text(feature, request),
+                        diet=app_state.db.get_diet(),
                     )
                 except Exception as exc:  # keep the days already generated
                     failure = friendly_error(f"generate day {i + 1}", exc)
@@ -862,7 +1171,10 @@ def _plan_tab(app, app_state):
                 r = e["recipe"]
                 rep = e["report"]
                 badge = "✅" if rep.passed else "⛔ UNVERIFIED"
+                per = rep.servings or r.get("servings")
                 cost = (f" — ${rep.cost_total:.2f}"
+                        + (f" (${rep.cost_total / per:.2f}/serving)"
+                           if per and per > 1 else "")
                         if rep.cost_total is not None else "")
                 lines.append(
                     f"{i}. **{r.get('title')}** ({r.get('servings')} "
@@ -903,8 +1215,13 @@ def _plan_tab(app, app_state):
             return header + "\n" + "\n".join(result["list"])
 
         plan_event = plan_btn.click(do_plan,
-                                    [days, plan_heat, plan_soon, plan_buy],
+                                    [days, plan_heat, plan_soon, plan_buy,
+                                     plan_servings, plan_minutes, plan_flavor,
+                                     plan_protein, plan_carb, plan_feature,
+                                     plan_request],
                                     [plan_status, plan_md, plan_state])
+        plan_tab.select(refresh_feature, [plan_feature], [plan_feature])
+        app.load(refresh_feature, [plan_feature], [plan_feature])
         list_btn.click(do_list, [plan_state], [list_md])
         # an old shopping list (or "Generate a meal plan first.") must not
         # stay under a newly generated plan
@@ -915,12 +1232,13 @@ def _plan_tab(app, app_state):
 # -- Saved tab ----------------------------------------------------------------
 
 def _saved_tab(app, app_state):
-    with gr.Tab("Saved") as saved_tab:
+    with gr.Tab(TABS[5]) as saved_tab:
+        section("📚 Your Saved Plans")
         intro("Every meal plan you make is saved here, even after a restart.")
-        plans_drop = gr.Dropdown(label="Saved plans", choices=_plan_choices(app_state.db))
+        plans_drop = gr.Dropdown(label="Saved Plans", choices=_plan_choices(app_state.db))
         with gr.Row():
-            view_btn = gr.Button("View plan", variant="primary", size="sm")
-            delete_btn = gr.Button("Delete plan", variant="stop", size="sm")
+            view_btn = gr.Button("👀 View Plan", variant="primary", size="sm")
+            delete_btn = gr.Button("🗑️ Delete Plan", variant="stop", size="sm")
         saved_md = gr.Markdown("_No plan selected._")
         saved_status = gr.Markdown("")
 
@@ -985,12 +1303,12 @@ def _find_plan(db, label: str):
 # -- Settings/Help tab ---------------------------------------------------------
 
 def _settings_tab(app, app_state) -> None:
-    with gr.Tab("Settings/Help"):
-        section("Service status")
+    with gr.Tab(TABS[6]):
+        section("⚙️ Service Status")
         intro("Keys are read from `.env` only and are never shown here, just "
               "whether each service is set up.")
         status_md = gr.Markdown("")
-        refresh_btn = gr.Button("Refresh status", size="sm")
+        refresh_btn = gr.Button("↻ Refresh Status", size="sm")
 
         def do_status():
             clients = app_state.clients
@@ -1088,7 +1406,7 @@ def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
                     "⚠️ **Running with reduced checks:** "
                     + "; ".join(missing)
                     + ". Recipes still work but stay **UNVERIFIED**. "
-                    "See Settings/Help.",
+                    "See ⚙️ Settings & Help.",
                     elem_classes=["pantry-banner"])
         with gr.Tabs():
             _inventory_tab(app, app_state)

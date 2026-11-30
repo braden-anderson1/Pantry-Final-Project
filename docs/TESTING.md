@@ -104,11 +104,17 @@ Targets & Budget, Settings/Help. Ten more bugs turned up (bottom rows of
 docs/BUG_LOG.md), all fixed with regressions in
 `tests/test_live_run_findings.py`.
 
-- Full suite: **388 passed** on Windows (13 in
-  `tests/test_cook_preferences.py` for base ingredients, servings and
-  Surprise me; live: potato + ground beef for 4, "potato with some
-  protein" for 2, and Surprise me with 600 kcal / 40 g protein targets all
-  came back VERIFIED).
+- Full suite: **433 passed** on Windows. Cook Now preferences
+  (`tests/test_cook_preferences.py`: build-it-around items, idea, Surprise
+  me, servings incl. the servings slider) and kitchen features
+  (`tests/test_kitchen_features.py`: I Cooked This, diet & allergy rules on
+  generation / revisions / cheaper swaps, cost per serving, specific scan
+  names). Live: potato + ground beef for 4 and "potato with some protein"
+  came back VERIFIED; vegetarian + dairy-free with beef and cheese in stock
+  gave a verified bean-and-potato recipe ($0.97/serving); a ground-beef base
+  with a vegetarian diet is refused up front; I Cooked This took 2 kg → 1.2
+  kg potatoes, 3 → 2 onions and reported a "bag" item it couldn't convert;
+  a 3-day vegetarian plan for 4 was fully VERIFIED with $/serving shown.
 - With no USDA/Kroger keys every recipe is correctly UNVERIFIED (macros and
   price "unavailable"); inventory checks pass.
 - With a USDA key: three more bugs found and fixed (last BUG_LOG rows).

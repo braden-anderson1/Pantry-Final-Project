@@ -73,6 +73,17 @@ docs/BUILD_LOG.md.
     store; every lookup cached in SQLite (stores 30 days, products 24 hours).
   - Missing credentials ⇒ "prices unavailable" — never invented numbers.
 
+## Images
+
+- `pantry/assets/kitchen.jpg` (hero banner: dark kitchen with a wood
+  island) and `pantry/assets/board.jpg` (Cook Now banner: mezze board)
+  were supplied by Jack Collins on 2026-11-30 for the UI redesign.
+  **Before submission, record their original source and confirm the
+  license allows use here.** Resized/compressed only; embedded in the
+  page CSS so they work offline.
+- Heading font: Playfair Display (SIL Open Font License), loaded from
+  Google Fonts; falls back to Didot/Georgia offline.
+
 ## Apps referenced
 
 None. Pantry is built from scratch and not modeled on any existing app; it

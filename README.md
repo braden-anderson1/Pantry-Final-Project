@@ -158,18 +158,18 @@ Then open **http://127.0.0.1:7860** in your browser. Full walkthrough:
 
 | Feature | Where | Try it |
 |---------|-------|--------|
-| Inventory scan | Inventory tab | Upload fridge/pantry photos → **Scan photos** → edit (or **+ Add row** to type items) → **Save to my kitchen**. Only saved items are used. Staples are under **Pantry staples**. |
-| Cook Now | Cook Now tab | Optionally pick items to build it around, type an idea, tick Surprise me, set servings; **Make me a recipe** (spiciness 0–5, **Use what spoils first**). Read the verification report next to it. **Change an ingredient** to swap/remove, **Make it cheaper** for cheaper swaps. |
-| Reverse Engineer | Reverse Engineer tab | Upload a restaurant dish photo → **Make it at home** → see what you have / to-buy. |
-| Macros + targets | Target recipes → Targets & Budget tab | Every recipe shows macros/serving **from USDA**. Set daily or per-meal targets with tolerance; recipes that miss them come back UNVERIFIED, not faked. |
-| Grocery planning | Meal Plan & Groceries tab | Pick 1–7 days → **Plan my meals** → **Build shopping list** (merged, inventory-subtracted, section-grouped). |
+| Inventory scan | Inventory tab | Upload fridge/pantry photos → **📸 Scan Photos** → edit (or **➕ Add a Row** to type items) → **✅ Save to My Kitchen**. Only saved items are used. Staples are under **🧂 Pantry Staples**. |
+| Cook Now | Cook Now tab | **✨ Make Me a Recipe** (pick a 🥩 base protein / 🍚 base carb craving, servings, spiciness, sweet ↔ savory and max cooking time; **♻️ Use What Spoils First**; **↺ Clear** to start over). Optional: **🥔 Build It Around** items from your kitchen (checked), **💭 Anything Else?** idea, **🎲 Surprise Me**. After cooking, **🍳 I Cooked This** takes the ingredients out of your inventory. Read the verification report next to it. **🔄 Change an Ingredient** to swap/remove, **💸 Make It Cheaper** for cheaper swaps. |
+| Reverse Engineer | Reverse Engineer tab | Upload a restaurant dish photo → **🍽️ Make It at Home** → see what you have / to-buy. |
+| Macros + targets | Target recipes → Targets & Budget tab | Every recipe shows macros/serving **from USDA** and cost per serving. **Diet & allergies** (vegetarian, vegan, gluten-free, nut-free… plus a never-use list) are hard rules checked on every recipe and swap. Set daily or per-meal targets with tolerance; recipes that miss them come back UNVERIFIED, not faked. |
+| Grocery planning | Meal Plan & Groceries tab | Pick 1–7 days, servings, cravings and taste → **🗓️ Plan My Meals** → **🛒 Build Shopping List** (merged, inventory-subtracted, section-grouped). |
 | Budget | Targets & Budget + Cook Now | Set a per-recipe budget; over-budget recipes are flagged. **Make it cheaper → Find cheaper swaps** — every swap is re-verified for macros and price. |
 | Verification report | any recipe block | ✅ VERIFIED vs ⛔ UNVERIFIED, attempts used, each check's status, sources, and the exact unresolved errors. |
 
 ## Tests
 
 - Unit/integration suite (mocked external services, no network, no real
-  keys): `.venv/bin/pytest -q` → 388 tests (Windows:
+  keys): `.venv/bin/pytest -q` → 433 tests (Windows:
   `.venv\Scripts\python -m pytest -q`).
 - LIVE smoke test (real class endpoints + USDA + Kroger; prints no secrets;
   skip services whose keys are missing): `.venv/bin/python scripts/smoke_test.py 80202`.

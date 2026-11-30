@@ -225,6 +225,19 @@ class PantryDB:
             return None
         return {"max_cost": amount} if amount > 0 else None
 
+    def set_diet(self, diet: dict | None):
+        """Persist diet rules + never-use list ({rules, avoid})."""
+        from pantry.diet import clean_diet
+        self.set_setting("diet", json.dumps(clean_diet(diet)))
+
+    def get_diet(self) -> dict:
+        from pantry.diet import clean_diet
+        raw = self.get_setting("diet")
+        try:
+            return clean_diet(json.loads(raw) if raw else None)
+        except ValueError:
+            return clean_diet(None)
+
     def set_kroger_zip(self, zip_code: str):
         self.set_setting("kroger_zip", (zip_code or "").strip())
 

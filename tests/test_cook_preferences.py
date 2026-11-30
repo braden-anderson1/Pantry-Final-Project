@@ -125,3 +125,15 @@ class TestGenerate:
         generate_recipe(ScriptedClients(Qwen([VALID, ONION_RECIPE])),
                         FakeDB(ITEMS), surprise=True, must_include=["onions"])
         assert temps == [0.8, 0.3]
+
+
+def test_servings_slider_preference_is_enforced():
+    """The Cook Now / Meal Plan servings slider arrives as
+    preferences["servings"]; it must rescale like the servings argument."""
+    qwen = ScriptedQwen([VALID])  # model answers for 2 servings
+    recipe, _ = generate_recipe(ScriptedClients(qwen), FakeDB(ITEMS),
+                                preferences={"servings": 6.0})
+    assert recipe["servings"] == 6
+    assert recipe["ingredients"][0]["quantity_g"] == 300
+    prompt = qwen.prompts[0][0]["content"]
+    assert prompt.count("Make exactly 6 serving") == 1
