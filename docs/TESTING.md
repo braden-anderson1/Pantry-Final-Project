@@ -29,7 +29,7 @@ Methodology:
 | Failure case | Inputs | Expected behavior | Actual result |
 |--------------|--------|-------------------|---------------|
 | Bad/unreadable image | corrupt or empty upload | clear recoverable error; app keeps running | **RUN**: unit test (ScanError "Could not read image"); live: 1x1 non-food image scanned without crash ("Found 0 item(s)"), scan handler returns friendly message on any exception. |
-| Missing API key | no USDA/Kroger key configured | macros/prices say "unavailable", never invented numbers | **RUN**: unit tests (USDAMissingKeyError, KrogerMissingKeyError → check status "unavailable", recipe still passes as not-failed); UI shows unavailable messages in reports and Settings/Help status. |
+| Missing API key | no USDA/Kroger key configured | macros/prices say "unavailable", never invented numbers | **RUN**: unit tests (USDAMissingKeyError, KrogerMissingKeyError → check status "unavailable", recipe still passes as not-failed); UI shows unavailable messages in reports, the main-screen banner and the ⚙️ Help status. |
 | Recipe fails verification | inventory-missing ingredient, macro/price violation | regenerate with specific errors; UNVERIFIED after attempts exhausted | **RUN**: unit tests (feedback loop, 3 attempts, UNVERIFIED report with errors); live: target violations regenerated 3× then shown UNVERIFIED with exact errors ("energy kcal is 1848.4 kcal, target is 700.0 kcal /- 70.0"); ingredient-missing path exercised in the same live runs. |
 
 ## Unit-test coverage so far

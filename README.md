@@ -17,23 +17,33 @@ nutrition database, and real prices, regenerating anything that fails.
 
 ## Features
 
-1. **Inventory scan** — photo(s) of fridge/pantry → structured ingredient
-   list (name, quantity, unit, days until bad, storage location), editable
-   and confirmable; pantry staples (salt, oil, water…) count as always
-   available. Photos are resized before sending and never saved.
+1. **Inventory scan** — separate photo slots for the fridge, freezer and
+   pantry → structured ingredient list (name, quantity, unit, days until
+   bad), each item filed where its photo was taken; editable and
+   confirmable, or typed in by hand (g, kg, lb, oz, cups, each…). "My
+   Kitchen" shows the confirmed items as cards grouped by storage,
+   soonest-spoiling first. Pantry staples (salt, oil, water…) count as
+   always available. Photos are resized before sending and never saved.
 2. **Cook Now** — recipes from inventory + staples only; heat slider (0–5),
    ingredient substitutions drawn from inventory, use-it-before-it-goes-bad
-   mode, verification report on every recipe. Optional preferences: build
-   it around chosen pantry items (verified as a `requested` check), a
-   free-text idea ("potato with some protein"), Surprise me, and a
-   serving count (quantities scale to it; macros are per serving and use
-   the targets from Targets & Budget).
+   mode, verification report on every recipe. Optional preferences:
+   cravings (base protein / base carb, listing only what you have),
+   sweet ↔ savory, max cooking time, build it around chosen pantry items
+   (verified as a `requested` check), a free-text idea ("potato with some
+   protein"), Surprise me, and a serving count (quantities scale to it;
+   macros are per serving and use the targets from Targets & Budget).
+   **I Cooked This** takes the recipe out of the inventory afterwards.
 3. **Reverse Engineer** — photo of a restaurant dish → home-cookable version
    with grams, compared against your inventory (have / missing / to-buy).
 4. **Macros** — calories, protein, carbs, fat per serving computed from USDA
    FoodData Central (per 100 g × grams). LLM macro claims are never shown as
    facts. Per-meal targets, or daily targets split across 3 meals, with
-   tolerance constrain generation.
+   tolerance constrain generation. Carbs refill automatically so the goals
+   add up, a live goal check warns about targets no recipe could meet, and
+   **Balance for Me** fixes them.
+   **Diet & allergies** (vegetarian, vegan, pescatarian, dairy-, gluten-,
+   nut-, egg-, shellfish-free, plus a never-use list) are hard rules checked
+   on every recipe and swap.
 5. **Grocery planning** — 1–7 days of different meals (optionally adding a
    few ingredients to buy) → one shopping list: duplicates merged (aliases
    included), units normalized, what the inventory already covers
@@ -67,7 +77,10 @@ pantry/
   units.py      unit conversion for inventory subtraction (grams)
   targets.py    macro targets (daily / per meal + tolerance)
   budget.py     per-ingredient prices + re-verified cheaper swaps
-  ui.py         Gradio 6 Blocks app (7 tabs)
+  diet.py       diet rules and never-use list (deterministic word checks)
+  consume.py    "I Cooked This": subtract a recipe from the inventory
+  text.py       show names literally in Markdown
+  ui.py         Gradio 6 Blocks app (8 tabs; photos in pantry/assets/)
 clients/
   base.py       HTTP transport: timeouts, retries, redacted errors
   qwen.py       chat/vision (port 9001, thinking off, schema-validated JSON)
@@ -77,7 +90,7 @@ clients/
 run.py          launcher
 tests/          pytest suite — external services fully mocked (no network)
 scripts/        smoke_test.py (LIVE), credential_sweep.py
-docs/           USER_GUIDE, TESTING, BUG_LOG, BUILD_LOG, SOURCES
+docs/           USER_GUIDE, TESTING, BUG_LOG, BUILD_LOG, SOURCES, AI_USAGE
 ```
 
 ### Model / API stack
@@ -158,18 +171,21 @@ Then open **http://127.0.0.1:7860** in your browser. Full walkthrough:
 
 | Feature | Where | Try it |
 |---------|-------|--------|
-| Inventory scan | Inventory tab | Upload fridge/pantry photos → **📸 Scan Photos** → edit (or **➕ Add a Row** to type items) → **✅ Save to My Kitchen**. Only saved items are used. Staples are under **🧂 Pantry Staples**. |
+| Home | 🏠 Home tab | A guided **1 · Stock Your Kitchen → 2 · Set Your Goals (optional) → 3 · Cook** path with live status (items saved, what to use soon); the next step glows gold and each card's button jumps to that tab. The badges and "How Pantry Keeps It Honest" cards link to their sources. |
+| Inventory scan | 🧺 Inventory tab | Add photos under **🧊 Fridge / ❄️ Freezer / 🥫 Pantry** → **📸 Scan Photos** → edit (or **➕ Add a Row** to type items) → **✅ Save to My Kitchen**. Only saved items are used. Remove items with **Choose Items to Remove**; **🧹 Clear Everything** asks twice. Staples are under **🧂 Pantry Staples**. |
 | Cook Now | Cook Now tab | **✨ Make Me a Recipe** (pick a 🥩 base protein / 🍚 base carb craving, servings, spiciness, sweet ↔ savory and max cooking time; **♻️ Use What Spoils First**; **↺ Clear** to start over). Optional: **🥔 Build It Around** items from your kitchen (checked), **💭 Anything Else?** idea, **🎲 Surprise Me**. After cooking, **🍳 I Cooked This** takes the ingredients out of your inventory. Read the verification report next to it. **🔄 Change an Ingredient** to swap/remove, **💸 Make It Cheaper** for cheaper swaps. |
 | Reverse Engineer | Reverse Engineer tab | Upload a restaurant dish photo → **🍽️ Make It at Home** → see what you have / to-buy. |
-| Macros + targets | Target recipes → Targets & Budget tab | Every recipe shows macros/serving **from USDA** and cost per serving. **Diet & allergies** (vegetarian, vegan, gluten-free, nut-free… plus a never-use list) are hard rules checked on every recipe and swap. Set daily or per-meal targets with tolerance; recipes that miss them come back UNVERIFIED, not faked. |
+| Macros + targets | Target recipes → Targets & Budget tab | Every recipe shows macros/serving **from USDA** and cost per serving. **Diet & allergies** (vegetarian, vegan, gluten-free, nut-free… plus a never-use list) are hard rules checked on every recipe and swap. Set daily or per-meal targets with tolerance (carbs fill in, a goal check warns, **⚖️ Balance for Me** fixes impossible goals); recipes that miss them come back UNVERIFIED, not faked. |
 | Grocery planning | 🗓️ Meal Plan tab | Pick 1–7 days, servings, cravings and taste → **🗓️ Plan My Meals** → **🛒 Build Shopping List** (merged, inventory-subtracted, section-grouped). |
 | Budget | Targets & Budget + Cook Now | Set a per-recipe budget; over-budget recipes are flagged. **Make it cheaper → Find cheaper swaps** — every swap is re-verified for macros and price. |
+| Saved plans | 📚 Saved tab | Every meal plan, with its recipes and verification snapshot. |
+| Sources | ⚙️ Help tab | **📖 How Pantry Works** explains every check and links every source (USDA, Kroger, Qwen, Nemotron, EPA). |
 | Verification report | any recipe block | ✅ VERIFIED vs ⛔ UNVERIFIED, attempts used, each check's status, sources, and the exact unresolved errors. |
 
 ## Tests
 
 - Unit/integration suite (mocked external services, no network, no real
-  keys): `.venv/bin/pytest -q` → 457 tests (Windows:
+  keys): `.venv/bin/pytest -q` → 500+ tests (Windows:
   `.venv\Scripts\python -m pytest -q`).
 - LIVE smoke test (real class endpoints + USDA + Kroger; prints no secrets;
   skip services whose keys are missing): `.venv/bin/python scripts/smoke_test.py 80202`.
@@ -184,3 +200,4 @@ Then open **http://127.0.0.1:7860** in your browser. Full walkthrough:
 - docs/BUG_LOG.md — bugs found and fixed
 - docs/BUILD_LOG.md — what was built per milestone
 - docs/SOURCES.md — every data source, the embedding threshold measurements
+- docs/AI_USAGE.md — AI coding tools used, and where they got things wrong

@@ -12,25 +12,37 @@ prices.
 ```
 
 Then open http://127.0.0.1:7860 in your browser. You should see the Pantry
-home screen with seven tabs across the top.
+home screen with eight tabs across the top.
 
-![The Pantry app — Inventory tab](images/tab-inventory.png)
+![The Pantry Home tab](images/tab-home.png)
+
+Pantry opens on **🏠 Home** with a three-step path: **1 · Stock Your
+Kitchen**, **2 · Set Your Goals** (optional) and **3 · Cook**. Each card shows
+where you are (for example "8 items saved, use soon: chicken breast"), the
+next step glows gold, and its button takes you to the right tab. The badges
+and the **How Pantry Keeps It Honest** cards link to where every number comes
+from (see **⚙️ Help → 📖 How Pantry Works**).
 
 ## 1. Add your food (Inventory tab)
 
-Pantry opens on **🏠 Home**: a snapshot of your kitchen (and what to use
-soon) plus buttons that jump to Inventory, Cook Now and Meal Plan.
+![The Inventory tab](images/tab-inventory.png)
 
-1. Click **🧺 Inventory** (or **Go to Inventory →** on Home).
-2. Upload one or more photos of your fridge, freezer, and pantry shelves
-   (drag & drop works).
+1. Click **🧺 Inventory** (or **🧺 Add or Review Food →** on Home).
+2. Add photos under **🧊 Fridge**, **❄️ Freezer** and/or **🥫 Pantry**
+   (one or more each; drag & drop works). Any one spot is enough.
 3. Click **📸 Scan Photos**. Pantry's vision model reads the photos and fills
-   the table with the items it found — name, quantity, unit, days until it
-   goes bad, and storage spot.
+   the table with the items it found — name, quantity, unit and days until
+   it goes bad — and files each item where its photo was taken.
 4. **Edit anything it got wrong** — click a cell and type. Use **➕ Add a Row** (under **✍️ Or Enter It Yourself**)
    to type items in by hand, **🗑️ Remove Selected Rows**, or **↺ Clear List**.
 5. Click **✅ Save to My Kitchen**. Only confirmed items count from
    now on. Photos are never saved.
+
+**🧺 My Kitchen** shows everything you've saved as cards grouped by fridge,
+freezer and pantry, soonest-spoiling first (red = use within 2 days). To
+remove items, pick them in **Choose Items to Remove** and click
+**🗑️ Remove**. **🧹 Clear Everything** asks you to click a second time,
+because it can't be undone.
 
 Under **🧂 Pantry Staples** (click to open) you can edit — the things you
 always have (salt, water, cooking oil…). Staples count as available for every
@@ -86,10 +98,18 @@ Every recipe shows calories, protein, carbs, and fat **per serving**,
 computed from USDA data by ingredient weight — the model's own guesses are
 never shown as facts.
 
-To steer generation: open **Targets & Budget** → set daily or per-meal
-targets with a tolerance (say, protein 30 g ± 10%). Recipes that can't meet
-the targets come back UNVERIFIED with the exact numbers, instead of being
-faked to fit.
+To steer generation: open **🎯 Targets & Budget** → set daily or per-meal
+targets with a tolerance (say, protein 30 g ± 10%). Carbs fill in
+automatically so the numbers add up; if your goals can't all be met at once,
+the goal check under the boxes says so and **⚖️ Balance for Me** fixes them.
+Recipes that miss the targets come back UNVERIFIED with the exact numbers,
+instead of being faked to fit.
+
+**Diet & allergies** (same tab): tick vegetarian, vegan, gluten-free,
+nut-free… and list anything you never want (e.g. "peanuts, tomatoes").
+These are hard rules: a recipe that breaks one is rewritten and never shown
+as verified. Pantry only sees ingredient names, so always check labels for
+serious allergies.
 
 ## 5. A week of meals and one shopping list (🗓️ Meal Plan)
 
@@ -113,17 +133,20 @@ faked to fit.
 
 ## 7. Saved plans
 
-The **Saved** tab keeps your meal plans across restarts (SQLite). Pick a
-plan to view it; delete when done.
+The **📚 Saved** tab ("Your Cookbook") keeps your meal plans across
+restarts. Pick a plan to view its recipes and the verification snapshot from
+when it was saved; delete when done.
 
 ## If something looks wrong
 
-- **"USDA unavailable" / "Kroger unavailable"** on a report means that free
-  API key isn't set (see README Setup). Pantry says so plainly and never
-  invents the number.
+- **"USDA unavailable" / "Kroger unavailable"** on a report (and a banner
+  at the top of the page) means that free API key or the store ZIP isn't
+  set (see README Setup). Pantry says so plainly and never invents the
+  number. **⚙️ Help** shows which services are connected.
 - **"Could not reach the vision service"** means the class model service
   isn't reachable — the app keeps running; just try again.
 - Full technical details: README.md, docs/BUILD_LOG.md, docs/TESTING.md.
 
-*Note on screenshots: captured directly from the running app on 2026-11-30 (redesigned UI) —
-no third-party images.*
+*Note on screenshots: captured from the running app on 2026-11-30 with a
+sample kitchen. The banner photos inside the app are credited in
+docs/SOURCES.md.*
