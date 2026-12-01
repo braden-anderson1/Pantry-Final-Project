@@ -115,8 +115,6 @@ body, .gradio-container { background:
   height: 100%; box-shadow: 0 18px 44px rgba(0,0,0,0.16); }
 #pantry-cookbook img { width: 100%; height: 100%; min-height: 300px;
   object-fit: cover; object-position: 42% center; display: block; }
-.pk-promise { padding: 12px 18px !important; }
-.pk-promise p { margin: 2px 0 !important; }
 #pantry-hero { position: relative; border-radius: 24px; overflow: hidden;
   min-height: 250px; padding: 44px 48px; display: flex; flex-direction: column;
   justify-content: flex-end; color: #fff;
@@ -131,6 +129,36 @@ body, .gradio-container { background:
 #pantry-hero p.tag { color: #EDEAE3; max-width: 560px; margin: 12px 0 18px;
   font-size: 1.05rem; line-height: 1.5; }
 #pantry-hero .pills { display: flex; gap: 10px; flex-wrap: wrap; }
+#pantry-hero a.pill { text-decoration: none; cursor: pointer;
+  transition: background .2s ease, transform .2s ease, border-color .2s ease; }
+#pantry-hero a.pill:hover { background: rgba(207,184,124,0.30);
+  border-color: GOLD; transform: translateY(-1px); }
+#pantry-hero a.pill .ext { opacity: .75; font-size: .8em; }
+.promise-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px; }
+a.promise-card { display: flex; flex-direction: column; gap: 8px; background: #fff;
+  text-align: left; align-items: flex-start;
+  border-radius: 18px; padding: 18px 20px; text-decoration: none; color: #1C1B19;
+  box-shadow: 0 10px 26px rgba(0,0,0,0.06); border-top: 4px solid transparent;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+a.promise-card:hover { transform: translateY(-3px); border-top-color: GOLD;
+  box-shadow: 0 16px 32px rgba(0,0,0,0.10); }
+a.promise-card b { font-size: 1.02rem; }
+a.promise-card span { font-size: .95rem; line-height: 1.5; color: #2b2a27; flex: 1; }
+a.promise-card em { font-style: normal; font-weight: 700; font-size: .85rem;
+  color: #7A6528; }
+.how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px; }
+.how-card { background: #fff; border-radius: 16px; padding: 16px 18px;
+  box-shadow: 0 8px 22px rgba(0,0,0,0.06); border-top: 4px solid GOLD;
+  transition: box-shadow .3s ease, transform .3s ease; scroll-margin: 90px; }
+.how-card h4 { font-family: SERIF; font-size: 1.15rem; margin: 0 0 6px; }
+.how-card p, .how-card li { font-size: .93rem; line-height: 1.5; color: #2b2a27; }
+.how-card ul { margin: 4px 0 6px 18px; padding: 0; }
+.how-card a, .how-sources a { color: #7A6528; font-weight: 600; }
+.how-card.how-flash { box-shadow: 0 0 0 4px GOLD, 0 14px 30px rgba(0,0,0,0.12);
+  transform: translateY(-2px); }
+.how-sources { margin-top: 12px; font-size: .9rem; color: DARKGRAY; line-height: 1.8; }
 #pantry-hero .pill { background: rgba(255,255,255,0.12); color: #fff;
   border: 1px solid rgba(207,184,124,0.55); border-radius: 999px;
   padding: 6px 14px; font-size: .85rem; backdrop-filter: blur(6px); }
@@ -466,6 +494,136 @@ def cookbook_html() -> str:
             f'alt="{html.escape(HERO_ALT)}"></div>')
 
 
+# Source links (each checked to load on 2026-11-30).
+USDA_FDC_URL = "https://fdc.nal.usda.gov/"
+KROGER_API_URL = "https://developer.kroger.com/"
+EPA_FOOD_URL = "https://www.epa.gov/sustainable-management-food"
+QWEN_URL = "https://huggingface.co/cyankiwi/Qwen3.6-35B-A3B-AWQ-4bit"
+NEMOTRON_URL = "https://huggingface.co/nvidia/Nemotron-3-Embed-1B-BF16"
+
+# Hero badges: (label, target). A URL opens in a new tab; "#how-..." jumps to
+# that part of "How Pantry Works" on the Help tab. Recipes are written by AI
+# and checked by Pantry, so "Verified Recipes" explains that rather than
+# pointing at an outside recipe source.
+HERO_PILLS = [
+    ("✅ Verified Recipes", "#how-verified"),
+    ("🥦 USDA Nutrition", USDA_FDC_URL),
+    ("🛒 Real Kroger Prices", KROGER_API_URL),
+    ("♻️ Less Food Waste", "#how-waste"),
+]
+
+
+def _pill(label: str, target: str) -> str:
+    import html
+    if target.startswith("#"):
+        return (f'<a class="pill" href="{target}" data-pantry-goto="{target[1:]}" '
+                f'title="How this works">{html.escape(label)}</a>')
+    return (f'<a class="pill" href="{target}" target="_blank" '
+            f'rel="noopener noreferrer" title="Opens the source in a new tab">'
+            f'{html.escape(label)} <span class="ext">↗</span></a>')
+
+
+# Home "How Pantry Keeps It Honest" cards: (title, text, How Pantry Works card)
+PROMISES = [
+    ("✅ Verified Recipes", "Every ingredient and amount is checked against "
+     "your kitchen before a recipe is verified.", "how-verified"),
+    ("🥦 Real Nutrition", "Calories and macros come from USDA FoodData "
+     "Central and Python math, never the AI's guess.", "how-nutrition"),
+    ("🛒 Real Kroger Prices", "Costs come from your nearest Kroger store, and "
+     "cheaper swaps are re-checked.", "how-prices"),
+    ("♻️ Less Food Waste", "Use What Spoils First cooks the oldest food "
+     "first, and I Cooked This keeps your kitchen list up to date.",
+     "how-waste"),
+]
+
+
+def promise_cards_html() -> str:
+    """The four promise cards; each opens its "How Pantry Works" card (with
+    the sources) on the Help tab, like the hero badges."""
+    import html
+    cards = "".join(
+        f'<a class="promise-card" href="#{target}" data-pantry-goto="{target}">'
+        f"<b>{html.escape(title)}</b><span>{html.escape(text)}</span>"
+        '<em>Learn more &amp; sources →</em></a>'
+        for title, text, target in PROMISES)
+    return f'<div class="promise-grid">{cards}</div>'
+
+
+def _ext(url: str, text: str) -> str:
+    return (f'<a href="{url}" target="_blank" rel="noopener noreferrer">'
+            f"{text} ↗</a>")
+
+
+HOW_IT_WORKS_HTML = (
+    '<div class="how-grid">'
+    '<div class="how-card" id="how-verified"><h4>✅ Verified Recipes</h4>'
+    "<p>Recipes are <b>written by an AI model</b> (Qwen, on the course "
+    "server), not copied from a recipe site. Pantry then <b>checks</b> "
+    "every one before calling it verified:</p><ul>"
+    "<li>every ingredient is in your kitchen (or staples), in an amount you "
+    "actually have; names are matched exactly, by alias, then with "
+    "Nemotron embeddings (similarity 0.92 or higher)</li>"
+    "<li>nutrition comes from USDA, prices from Kroger, both computed by "
+    "Python, never guessed by the AI</li>"
+    "<li>your diet, goals and budget are respected</li></ul>"
+    "<p>A recipe that fails gets the exact errors back and is rewritten "
+    "(up to 3 attempts). If it still fails, you see it marked "
+    "<b>UNVERIFIED</b> with every problem listed.</p></div>"
+    '<div class="how-card" id="how-nutrition"><h4>🥦 USDA Nutrition</h4>'
+    "<p>Calories, protein, carbs and fat come from the U.S. government's "
+    + _ext(USDA_FDC_URL, "USDA FoodData Central")
+    + " database: values per 100 g, multiplied by the grams in the recipe. "
+    "If USDA has no match for an ingredient, Pantry says so instead of "
+    "inventing a number.</p></div>"
+    '<div class="how-card" id="how-prices"><h4>🛒 Real Kroger Prices</h4>'
+    "<p>Prices come live from the "
+    + _ext(KROGER_API_URL, "Kroger Products API")
+    + " at the Kroger store nearest your ZIP code (within 50 miles). A "
+    "recipe is charged for the share of each package it uses; staples "
+    "like salt count as free. Without Kroger keys, prices show as "
+    "unavailable, never made up.</p></div>"
+    '<div class="how-card" id="how-waste"><h4>♻️ Less Food Waste</h4>'
+    "<p>According to the "
+    + _ext(EPA_FOOD_URL, "U.S. EPA")
+    + ", a family of four wastes almost $3,000 of food a year. Pantry "
+    "starts from what you already have: <b>♻️ Use What Spoils First</b> "
+    "cooks the items closest to going bad, the Home tab lists what to use "
+    "soon, and <b>🍳 I Cooked This</b> keeps your kitchen list accurate.</p>"
+    "</div></div>"
+    '<div class="how-sources"><b>All sources:</b> '
+    + " · ".join([_ext(USDA_FDC_URL, "USDA FoodData Central"),
+                  _ext(KROGER_API_URL, "Kroger Products API"),
+                  _ext(QWEN_URL, "Qwen3.6-35B-A3B (recipes, photos)"),
+                  _ext(NEMOTRON_URL, "Nemotron-3-Embed-1B (name matching)"),
+                  _ext(EPA_FOOD_URL, "EPA: Sustainable Management of Food")])
+    + "</div>"
+)
+
+# Hero badges like "#how-verified": open the Help tab, then scroll to and
+# briefly highlight that card.
+GOTO_JS = r"""<script>(function () {
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[data-pantry-goto]");
+    if (!a) return;
+    e.preventDefault();
+    var id = a.getAttribute("data-pantry-goto");
+    var tab = [].slice.call(document.querySelectorAll('button[role="tab"]'))
+      .filter(function (t) { return t.innerText.indexOf("Help") !== -1; })[0];
+    if (tab) tab.click();
+    var tries = 0;
+    (function find() {
+      var el = document.getElementById(id);
+      if (el && el.offsetParent) {
+        el.scrollIntoView({behavior: "smooth", block: "center"});
+        el.classList.add("how-flash");
+        setTimeout(function () { el.classList.remove("how-flash"); }, 1800);
+      } else if (tries++ < 20) { setTimeout(find, 100); }
+    })();
+  });
+})();</script>"""
+HEAD = HEAD + GOTO_JS
+
+
 def hero_html() -> str:
     """The big Pantry hero (Home tab only): the kitchen photo."""
     return (
@@ -475,10 +633,9 @@ def hero_html() -> str:
         '<p class="tag">Cook beautifully from what you already have. Every '
         "recipe is checked against your kitchen, real USDA nutrition and real "
         "store prices.</p>"
-        '<div class="pills"><span class="pill">✅ Verified Recipes</span>'
-        '<span class="pill">🥦 USDA Nutrition</span>'
-        '<span class="pill">🛒 Real Kroger Prices</span>'
-        '<span class="pill">♻️ Less Food Waste</span></div>'
+        '<div class="pills">'
+        + "".join(_pill(*p) for p in HERO_PILLS)
+        + "</div>"
         "</div>"
     )
 
@@ -821,23 +978,7 @@ def _home_tab(app, app_state):
                 cols.append(col)
                 texts.append(md)
         section("✨ How Pantry Keeps It Honest")
-        promises = (
-            ("✅ Verified Recipes", "Every ingredient and amount is "
-             "checked against your kitchen before a recipe is "
-             "verified."),
-            ("🥦 Real Nutrition", "Calories and macros come from USDA "
-             "FoodData Central and Python math, never the AI's guess."),
-            ("🛒 Real Kroger Prices", "Costs come from your nearest "
-             "Kroger store, and cheaper swaps are re-checked."),
-            ("♻️ Less Food Waste", "Use What Spoils First cooks the "
-             "oldest food first, and I Cooked This keeps your kitchen "
-             "list up to date."),
-        )
-        with gr.Row(equal_height=True):
-            for title, text in promises:
-                with gr.Column(elem_classes=["pantry-card", "pk-promise"],
-                               min_width=200):
-                    gr.Markdown(f"**{title}**\n\n{text}")
+        gr.HTML(promise_cards_html())
 
         def refresh():
             st = home_steps(app_state.db)
@@ -1957,8 +2098,11 @@ def _find_plan(db, label: str):
 
 def _settings_tab(app, app_state) -> None:
     with gr.Tab(TABS[7], id="settings"):
-        banner("settings", "Help", "How Pantry Is Set Up",
-               "Which services are connected, and a quick guide to every tab.")
+        banner("settings", "Help", "How Pantry Works",
+               "Where every recipe, number and price comes from, which "
+               "services are connected, and a quick guide to every tab.")
+        section("📖 How Pantry Works")
+        gr.HTML(HOW_IT_WORKS_HTML)
         section("⚙️ Service Status")
         intro("Keys are read from `.env` only and are never shown here, just "
               "whether each service is set up.")
