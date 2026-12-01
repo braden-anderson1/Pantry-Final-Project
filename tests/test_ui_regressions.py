@@ -24,7 +24,7 @@ def test_inventory_actions_use_the_visible_editor(db):
     result = callback(app, 'do_confirm').fn(added)
     assert result[0].empty
     assert db.list_items()[0]['name'] == 'rice'
-    assert callback(app, 'do_confirm').fn(result[0])[1].startswith('✅ Saved 0')
+    assert callback(app, 'do_confirm').fn(result[0])[1].startswith('⚠️ Nothing to save')
 
 
 def test_saved_targets_populate_controls_and_reload(db):

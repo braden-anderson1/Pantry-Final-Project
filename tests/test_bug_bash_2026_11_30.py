@@ -322,10 +322,10 @@ def test_home_buttons_open_their_tabs(db):
     assert TABS[0] == "🏠 Home"
     opened = []
     for fn in app.fns.values():
-        if fn.name == "<lambda>" and not fn.inputs and len(fn.outputs) == 1 \
+        if fn.fn is not None and not fn.inputs and len(fn.outputs) == 1 \
                 and type(fn.outputs[0]).__name__ == "Tabs":
             opened.append(fn.fn().selected)
-    assert sorted(opened) == ["cook", "inventory", "plan"]
+    assert sorted(opened) == ["cook", "inventory", "plan", "targets"]
 
 
 def test_meal_plan_regenerates_a_repeated_dish(db, monkeypatch):

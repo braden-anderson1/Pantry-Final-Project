@@ -240,6 +240,13 @@ th, th * { font-weight: 700 !important; color: #1C1B19; }
 #pantry-hero h1, #pantry-hero p, .pantry-banner-photo h2, .pantry-banner-photo p {
   text-shadow: 0 2px 14px rgba(0,0,0,0.55); }
 
+/* Home: numbered path; the next step glows gold */
+.pantry-step { border: 2px solid transparent; transition: border-color .3s ease,
+  box-shadow .3s ease; }
+.pantry-step-next { border-color: GOLD !important;
+  box-shadow: 0 14px 34px rgba(207,184,124,0.35) !important; }
+.pantry-step-status p { color: DARKGRAY; margin: 2px 0 10px; min-height: 3em; }
+
 /* My Kitchen cards */
 .pk-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
 .pk-chip { background: #fff; border: 1px solid rgba(0,0,0,0.08); border-radius: 999px;
@@ -884,31 +891,113 @@ def kitchen_snapshot(db) -> str:
     return line
 
 
+def home_steps(db) -> dict:
+    """Status text for the three Home steps + which step to do next.
+
+    Returns {"kitchen", "goals", "cook", "next"} where next is 1, 2 or 3.
+    Step 2 (goals) is optional: it never blocks step 3.
+    """
+    from pantry.diet import describe, is_active
+    from pantry.targets import MacroTargets, consistency_problem
+
+    items = db.list_items()
+    if items:
+        kitchen = f"✅ **{len(items)} item(s) saved.**"
+        soon = sorted((i for i in items if i.get("days_left") is not None
+                       and i["days_left"] <= 2), key=lambda i: i["days_left"])
+        if soon:
+            kitchen += " ⏳ Use soon: " + ", ".join(i["name"] for i in soon[:3]) + "."
+    else:
+        kitchen = "👉 **Start here.** Snap a photo or type in what you have."
+
+    targets = db.get_targets()
+    diet = db.get_diet()
+    budget = db.get_budget()
+    goal_bits, problem = [], None
+    labels = {"energy_kcal": " kcal", "protein_g": " g protein",
+              "carbs_g": " g carbs", "fat_g": " g fat"}
+    if targets:
+        goal_bits.append(", ".join(f"{v:g}{labels[k]}" for k, v in targets.items()
+                                   if k in labels) + " per meal")
+        problem = consistency_problem(MacroTargets(
+            mode="per_meal",
+            values={k: v for k, v in targets.items() if k in labels},
+            tolerance_pct=targets.get("tolerance_pct", 10)))
+    if is_active(diet):
+        goal_bits.append(describe(diet))
+    if budget:
+        goal_bits.append(f"budget ${budget['max_cost']:.2f} per recipe")
+    if problem:
+        goals = ("⚠️ **These targets can't all be met:** " + problem +
+                 " Fix them, or recipes stay UNVERIFIED.")
+    elif goal_bits:
+        goals = "✅ " + "; ".join(goal_bits) + "."
+    else:
+        goals = ("Optional. Skip it for good food from what you have, or set "
+                 "calories, macros, a diet or a budget.")
+
+    plans = db.list_plans()
+    if plans:
+        cook = (f"Last plan: **{plans[0]['name']}** ({plans[0]['created_at']}). "
+                "Find it under 📚 Saved.")
+    else:
+        cook = "Make one recipe for tonight, or plan up to 7 days at once."
+
+    nxt = 1 if not items else (2 if problem else 3)
+    return {"kitchen": kitchen, "goals": goals, "cook": cook, "next": nxt}
+
+
+_STEP_CLASSES = ["pantry-card", "pantry-step"]
+
+
+def _select_tab(tab_id: str):
+    """Handler that switches the main Tabs to ``tab_id`` (no inputs)."""
+    def handler():
+        return gr.Tabs(selected=tab_id)
+    return handler
+
+
 def _home_tab(app, app_state):
-    """Big hero + quick-start cards. Returns the buttons and the tab id each
-    one opens (wired up once the Tabs container exists)."""
-    with gr.Tab(TABS[0], id="home"):
+    """Hero + a numbered 1-2-3 path. Returns [(button, target tab id)],
+    wired up once the Tabs container exists."""
+    with gr.Tab(TABS[0], id="home") as home_tab:
         gr.HTML(hero_html())
-        snapshot = gr.Markdown("", elem_classes=["pantry-banner"])
-        cards = [
-            ("🧺 Stock Your Kitchen", "Snap your fridge or type in what you "
-             "have. Pantry only cooks with what you save.",
-             "Go to Inventory →", "inventory"),
-            ("🍳 Cook Tonight", "A verified recipe from what you have, built "
-             "around tonight's craving.", "Make a Recipe →", "cook"),
-            ("🗓️ Plan the Week", "Up to 7 days of meals and one tidy "
-             "shopping list, grouped by aisle.", "Plan My Week →", "plan"),
+        section("🧭 Your Path: Three Steps")
+        intro("Work left to right. The gold card is your next step.")
+        buttons, cols, texts = [], [], []
+        steps = [
+            ("1 · Stock Your Kitchen",
+             [("🧺 Add or Review Food →", "inventory", "primary")]),
+            ("2 · Set Your Goals (Optional)",
+             [("🎯 Set Goals →", "targets", "secondary")]),
+            ("3 · Cook",
+             [("🍳 Make Tonight's Recipe →", "cook", "primary"),
+              ("🗓️ Plan My Week →", "plan", "secondary")]),
         ]
-        buttons = []
         with gr.Row(equal_height=True):
-            for title, text, label, target in cards:
-                with gr.Column(elem_classes=["pantry-card", "pantry-start"]):
+            for title, btns in steps:
+                with gr.Column(elem_classes=list(_STEP_CLASSES)) as col:
                     section(title)
-                    intro(text)
-                    buttons.append((gr.Button(label, variant="primary"), target))
+                    md = gr.Markdown("", elem_classes=["pantry-step-status"])
+                    for label, target, variant in btns:
+                        buttons.append((gr.Button(label, variant=variant), target))
+                cols.append(col)
+                texts.append(md)
         section("✨ How Pantry Keeps It Honest")
         gr.HTML(promise_cards_html())
-        app.load(lambda: kitchen_snapshot(app_state.db), None, [snapshot])
+
+        def refresh():
+            st = home_steps(app_state.db)
+            out = [st["kitchen"], st["goals"], st["cook"]]
+            for i in range(3):
+                cls = list(_STEP_CLASSES) + (["pantry-step-next"]
+                                             if st["next"] == i + 1 else [])
+                out.append(gr.Column(elem_classes=cls))
+            return out
+
+        outputs = texts + cols
+        app.load(refresh, None, outputs)
+        home_tab.select(refresh, None, outputs)
     return buttons
 
 
@@ -1035,11 +1124,15 @@ def _inventory_tab(app, app_state) -> None:
         def do_confirm(editor_df):
             rows = df_to_rows(editor_df)
             saved, skipped = confirm_rows(rows, app_state.db, source="scan")
-            msg = f"✅ Saved {saved} item(s) to inventory."
+            if saved == 0:
+                msg = "⚠️ Nothing to save yet. Scan a photo or add a row first."
+            else:
+                msg = (f"✅ Saved {saved} item(s) to your kitchen. **Next:** "
+                       "make tonight's recipe on 🍳 Cook Now or plan the week "
+                       "on 🗓️ Meal Plan (goals on 🎯 Targets & Budget are "
+                       "optional).")
             if skipped:
                 msg += f" Skipped {skipped} empty row(s)."
-            if saved == 0:
-                msg += " Add or edit rows first."
             return (empty_editor(), msg, *refresh_inventory(), [])
 
         def do_remove_inventory(selected_ids):
@@ -1647,10 +1740,15 @@ def _targets_tab(app, app_state) -> None:
                 return (f"⚠️ \"{zip_code}\" isn't a 5-digit US ZIP code, so it "
                         "wasn't saved.")
             app_state.db.set_kroger_zip(zip_code)
+            env_zip = getattr(app_state, "env_zip", None)
             if app_state.clients is not None:
-                app_state.clients.kroger.zip_code = zip_code or None
+                # cleared box -> back to the .env ZIP (it used to become None,
+                # so prices stopped working until a restart)
+                app_state.clients.kroger.zip_code = zip_code or env_zip
             if not zip_code:
-                return "Store ZIP cleared (falls back to .env if set)."
+                return (f"Store ZIP cleared — using {env_zip} from .env." if env_zip
+                        else "Store ZIP cleared. Prices need a ZIP: enter one "
+                             "here or set KROGER_ZIP_CODE in .env.")
             if app_state.clients is None:
                 return f"ZIP {zip_code} saved; price checks are unavailable (no credentials/services)."
             try:
@@ -2105,6 +2203,8 @@ class AppState:
 
 def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
     app_state = AppState(clients, db)
+    # remember the .env ZIP so clearing the box in the app can fall back to it
+    app_state.env_zip = getattr(getattr(clients, "kroger", None), "zip_code", None)
     # honor a store ZIP saved in the app (overrides the .env default at runtime)
     saved_zip = db.get_kroger_zip()
     if clients is not None and saved_zip:
@@ -2138,8 +2238,11 @@ def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
             _settings_tab(app, app_state)
         plan_event.then(refresh_plans, None, [plans_drop])
         for button, target in home_buttons:
-            button.click(lambda t=target: gr.Tabs(selected=t), None, [tabs],
-                         # land at the top of the new tab, not mid-page
-                         js="() => window.scrollTo({top: 0, behavior: 'smooth'})")
+            # Gradio 6.32 rejects a click that has BOTH a Python fn and js=
+            # ("Parameter `interrupted` is not a valid keyword argument"), so
+            # the tab switch and the scroll-to-top are two chained steps.
+            button.click(_select_tab(target), None, [tabs]).then(
+                None, None, None,
+                js="() => window.scrollTo({top: 0, behavior: 'smooth'})")
     app._pantry_state = app_state  # pragma: no cover (convenience handle)
     return app
