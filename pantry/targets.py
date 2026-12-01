@@ -93,3 +93,86 @@ def consistency_problem(targets: MacroTargets) -> str | None:
         return (f"{parts} only adds up to about {implied:.0f} kcal, not "
                 f"{kcal:g} kcal.")
     return None
+
+
+# Share of calories a real recipe can hit (US Dietary Guidelines AMDR ranges
+# for adults, widened slightly). Outside these, the generator rarely lands
+# inside the tolerance: 10 g fat in a 600 kcal meal (15%) failed all 7
+# meal-plan recipes on 2026-11-30, because every protein in the kitchen
+# brought its own fat.
+FAT_SHARE_MIN, FAT_SHARE_MAX = 0.20, 0.40
+PROTEIN_SHARE_MAX = 0.35
+# Below this many grams either side, the margin is smaller than normal
+# rounding in USDA data and recipe quantities.
+MIN_MARGIN_G = 3.0
+
+
+def _num(value) -> float:
+    try:
+        value = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return value if value > 0 else 0.0
+
+
+def balance_carbs(kcal, protein, fat) -> float | None:
+    """Carbs (g) that fill the calories left after protein and fat, so the
+    four numbers always add up. None when there's nothing to fill from;
+    0 when protein and fat already use up the calories."""
+    kcal, protein, fat = _num(kcal), _num(protein), _num(fat)
+    if kcal <= 0:
+        return None
+    left = kcal - protein * KCAL_PER_G["protein_g"] - fat * KCAL_PER_G["fat_g"]
+    return float(max(0, round(left / KCAL_PER_G["carbs_g"])))
+
+
+def goal_warnings(kcal, protein, carbs, fat, tolerance_pct) -> list[str]:
+    """Plain-language reasons recipes will likely come back UNVERIFIED.
+    Empty list = these goals are realistic."""
+    kcal, protein, carbs, fat = map(_num, (kcal, protein, carbs, fat))
+    tol = _num(tolerance_pct) / 100.0
+    out: list[str] = []
+    implied = protein * 4 + carbs * 4 + fat * 9
+    if kcal and implied and abs(implied - kcal) > kcal * tol + 25:
+        out.append(f"Protein, carbs and fat add up to about {implied:.0f} "
+                   f"kcal, not {kcal:g}. Change calories or let carbs "
+                   f"fill in.")
+    total = kcal or implied
+    if total and fat and fat * 9 / total < FAT_SHARE_MIN:
+        out.append(f"Fat is only {fat * 9 / total:.0%} of calories. Almost "
+                   f"every protein (beef, eggs, cheese) brings its own fat, "
+                   f"so under {FAT_SHARE_MIN:.0%} is very hard to hit. Try at "
+                   f"least {round(total * FAT_SHARE_MIN / 9)} g.")
+    elif total and fat and fat * 9 / total > FAT_SHARE_MAX:
+        out.append(f"Fat is {fat * 9 / total:.0%} of calories, which is "
+                   f"more than most recipes carry.")
+    if total and protein and protein * 4 / total > PROTEIN_SHARE_MAX:
+        out.append(f"Protein is {protein * 4 / total:.0%} of calories. Over "
+                   f"{PROTEIN_SHARE_MAX:.0%} needs very lean protein "
+                   f"(chicken breast, egg whites) in every recipe.")
+    tight = [f"{name} ±{value * tol:.1f} g"
+             for name, value in (("protein", protein), ("carbs", carbs),
+                                 ("fat", fat))
+             if value and value * tol < MIN_MARGIN_G]
+    if tight:
+        out.append(f"The {tol:.0%} margin is very narrow here "
+                   f"({', '.join(tight)}). Raise the tolerance to 20-25%.")
+    return out
+
+
+def suggest_balanced(kcal, protein, carbs, fat) -> dict:
+    """Closest realistic goals: same calories, protein capped at 35% and fat
+    kept between 20% and 40% of calories, carbs fill the rest."""
+    kcal, protein, carbs, fat = map(_num, (kcal, protein, carbs, fat))
+    if not kcal:
+        kcal = protein * 4 + carbs * 4 + fat * 9
+    if not kcal:
+        return {"energy_kcal": 0.0, "protein_g": protein,
+                "carbs_g": carbs, "fat_g": fat}
+    protein = min(protein, float(int(kcal * PROTEIN_SHARE_MAX / 4)))
+    if not fat or fat * 9 / kcal < FAT_SHARE_MIN:
+        fat = round(kcal * 0.25 / 9)
+    elif fat * 9 / kcal > FAT_SHARE_MAX:
+        fat = round(kcal * FAT_SHARE_MAX / 9)
+    return {"energy_kcal": kcal, "protein_g": float(protein),
+            "carbs_g": balance_carbs(kcal, protein, fat), "fat_g": float(fat)}
