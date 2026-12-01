@@ -484,3 +484,33 @@ def test_cookbook_cover_is_on_the_saved_tab(db, monkeypatch, tmp_path):
     assert saved is not None
     monkeypatch.setattr(ui, "ASSETS", tmp_path)          # image missing -> nothing
     assert ui.cookbook_html() == ""
+
+
+# -- hero badges link to their sources ---------------------------------------------
+
+def test_hero_badges_link_to_sources_and_explanations():
+    import re
+    from pantry.ui import HEAD, HOW_IT_WORKS_HTML, hero_html
+    hero = hero_html()
+    assert 'href="https://fdc.nal.usda.gov/" target="_blank"' in hero
+    assert 'href="https://developer.kroger.com/" target="_blank"' in hero
+    assert hero.count('rel="noopener noreferrer"') == 2
+    # in-app badges jump to cards that exist on the Help tab
+    targets = re.findall(r'data-pantry-goto="([a-z-]+)"', hero)
+    assert targets == ["how-verified", "how-waste"]
+    for target in targets:
+        assert f'id="{target}"' in HOW_IT_WORKS_HTML
+    assert "data-pantry-goto" in HEAD           # the jump script is loaded
+    assert "written by an AI model" in HOW_IT_WORKS_HTML  # honest about recipes
+
+
+
+def test_promise_cards_link_to_how_pantry_works():
+    import re
+    from pantry.ui import HOW_IT_WORKS_HTML, promise_cards_html
+    cards = promise_cards_html()
+    targets = re.findall(r'data-pantry-goto="([a-z-]+)"', cards)
+    assert targets == ["how-verified", "how-nutrition", "how-prices", "how-waste"]
+    for target in targets:
+        assert f'id="{target}"' in HOW_IT_WORKS_HTML
+    assert cards.count("Learn more &amp; sources") == 4
