@@ -1648,6 +1648,21 @@ def _reverse_tab(app, app_state) -> None:
 
 # -- Targets & Budget tab -----------------------------------------------------
 
+def goal_check_text(kcal, protein, carbs, fat, tolerance) -> str:
+    """Live line under the goal boxes: ✅ realistic, or ⚠️ with the reasons
+    recipes would come back UNVERIFIED."""
+    from pantry.targets import goal_warnings
+    if not any(float(v or 0) for v in (kcal, protein, carbs, fat)):
+        return ""
+    warnings = goal_warnings(kcal, protein, carbs, fat, tolerance)
+    if not warnings:
+        return "✅ **Goal check:** these goals are realistic for most recipes."
+    return ("⚠️ **Goal check:** recipes will likely come back UNVERIFIED.\n\n"
+            + "\n".join(f"- {w}" for w in warnings)
+            + "\n\n**⚖️ Balance for Me** keeps your calories and protein "
+              "and fixes the rest.")
+
+
 def _targets_tab(app, app_state) -> None:
     from pantry.targets import MacroTargets
 
@@ -1682,7 +1697,8 @@ def _targets_tab(app, app_state) -> None:
             section("🎯 Nutrition Goals")
             intro("Recipes that miss these (per serving, within the "
                   "tolerance) are marked UNVERIFIED. Daily goals are split "
-                  "across 3 meals.")
+                  "across 3 meals. Carbs fill in automatically so the "
+                  "numbers always add up to your calories.")
             mode = gr.Radio(["Off", "Per Meal", "Daily"],
                             value=initial_targets[0], label="Target Mode")
             with gr.Row():
@@ -1692,8 +1708,12 @@ def _targets_tab(app, app_state) -> None:
                 fat_in = gr.Number(value=initial_targets[4], minimum=0, label="Fat (g)")
             tolerance_in = gr.Slider(minimum=1, maximum=30, value=initial_targets[5], step=1,
                                      label="Tolerance (%)")
-            save_targets_btn = gr.Button("Save Goals", variant="primary",
-                                         size="sm")
+            goal_check = gr.Markdown(goal_check_text(*initial_targets[1:]),
+                                     elem_classes=["pantry-goal-check"])
+            with gr.Row():
+                balance_btn = gr.Button("⚖️ Balance for Me", size="sm")
+                save_targets_btn = gr.Button("Save Goals", variant="primary",
+                                             size="sm")
             targets_status = gr.Markdown("")
 
         with gr.Column(elem_classes=["pantry-card"]):
@@ -1785,6 +1805,11 @@ def _targets_tab(app, app_state) -> None:
                         f"{problem} Every recipe would come back UNVERIFIED. "
                         f"Lower the calories or raise protein, carbs or fat "
                         f"(protein and carbs are 4 kcal per gram, fat is 9).")
+            from pantry.targets import goal_warnings
+            if goal_warnings(kcal, protein, carbs, fat, tolerance):
+                return ("⚠️ Saved, but most recipes will likely come back "
+                        "UNVERIFIED with these goals (see the goal check "
+                        "above). **⚖️ Balance for Me** fixes that.")
             return (f"✅ Saved ({targets.mode}, {targets.tolerance_pct:g}% "
                     f"tolerance): {', '.join(parts)}.")
 
@@ -1811,12 +1836,50 @@ def _targets_tab(app, app_state) -> None:
                             [diet_status])
         app.load(load_diet, None, [diet_rules_in, diet_avoid_in])
         save_zip_btn.click(do_save_zip, [zip_box], [zip_status])
+        from pantry.targets import balance_carbs, suggest_balanced
+        goal_fields = [kcal_in, protein_in, carbs_in, fat_in, tolerance_in]
+
+        def fill_carbs(kcal, protein, carbs, fat, tolerance):
+            """Calories, protein or fat changed: carbs take up the rest."""
+            new_carbs = balance_carbs(kcal, protein, fat)
+            if new_carbs is None:
+                new_carbs = carbs
+            return new_carbs, goal_check_text(kcal, protein, new_carbs, fat,
+                                              tolerance)
+
+        def fill_calories(kcal, protein, carbs, fat, tolerance):
+            """Carbs changed by hand: calories follow."""
+            new_kcal = round(sum(float(v or 0) * f for v, f in
+                                 ((protein, 4), (carbs, 4), (fat, 9))))
+            new_kcal = new_kcal or kcal
+            return new_kcal, goal_check_text(new_kcal, protein, carbs, fat,
+                                             tolerance)
+
+        def do_balance(kcal, protein, carbs, fat, tolerance):
+            v = suggest_balanced(kcal, protein, carbs, fat)
+            tolerance = max(float(tolerance or 0), 20)
+            return (v["energy_kcal"], v["protein_g"], v["carbs_g"],
+                    v["fat_g"], tolerance,
+                    goal_check_text(v["energy_kcal"], v["protein_g"],
+                                    v["carbs_g"], v["fat_g"], tolerance))
+
+        # .input fires only on the user's own edits, so these don't loop.
+        for box in (kcal_in, protein_in, fat_in):
+            box.input(fill_carbs, goal_fields, [carbs_in, goal_check])
+        carbs_in.input(fill_calories, goal_fields, [kcal_in, goal_check])
+        tolerance_in.input(lambda *v: goal_check_text(*v), goal_fields,
+                           [goal_check])
+        balance_btn.click(do_balance, goal_fields,
+                          [kcal_in, protein_in, carbs_in, fat_in,
+                           tolerance_in, goal_check])
         save_targets_btn.click(do_save_targets,
                                [mode, kcal_in, protein_in, carbs_in, fat_in,
                                 tolerance_in], [targets_status])
         save_budget_btn.click(do_save_budget, [budget_in], [budget_status])
         app.load(refresh_target_controls, None,
-                 [mode, kcal_in, protein_in, carbs_in, fat_in, tolerance_in])
+                 [mode, kcal_in, protein_in, carbs_in, fat_in, tolerance_in]
+                 ).then(lambda *v: goal_check_text(*v), goal_fields,
+                        [goal_check])
         # ZIP and budget were only read when the server started; a new tab
         # showed stale values that "Save" would write back.
         app.load(lambda: (app_state.db.get_kroger_zip() or "", load_budget()),
