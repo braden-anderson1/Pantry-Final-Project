@@ -115,6 +115,8 @@ body, .gradio-container { background:
   height: 100%; box-shadow: 0 18px 44px rgba(0,0,0,0.16); }
 #pantry-cookbook img { width: 100%; height: 100%; min-height: 300px;
   object-fit: cover; object-position: 42% center; display: block; }
+.pk-promise { padding: 12px 18px !important; }
+.pk-promise p { margin: 2px 0 !important; }
 #pantry-hero { position: relative; border-radius: 24px; overflow: hidden;
   min-height: 250px; padding: 44px 48px; display: flex; flex-direction: column;
   justify-content: flex-end; color: #fff;
@@ -129,36 +131,6 @@ body, .gradio-container { background:
 #pantry-hero p.tag { color: #EDEAE3; max-width: 560px; margin: 12px 0 18px;
   font-size: 1.05rem; line-height: 1.5; }
 #pantry-hero .pills { display: flex; gap: 10px; flex-wrap: wrap; }
-#pantry-hero a.pill { text-decoration: none; cursor: pointer;
-  transition: background .2s ease, transform .2s ease, border-color .2s ease; }
-#pantry-hero a.pill:hover { background: rgba(207,184,124,0.30);
-  border-color: GOLD; transform: translateY(-1px); }
-#pantry-hero a.pill .ext { opacity: .75; font-size: .8em; }
-.promise-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 14px; }
-a.promise-card { display: flex; flex-direction: column; gap: 8px; background: #fff;
-  text-align: left; align-items: flex-start;
-  border-radius: 18px; padding: 18px 20px; text-decoration: none; color: #1C1B19;
-  box-shadow: 0 10px 26px rgba(0,0,0,0.06); border-top: 4px solid transparent;
-  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
-a.promise-card:hover { transform: translateY(-3px); border-top-color: GOLD;
-  box-shadow: 0 16px 32px rgba(0,0,0,0.10); }
-a.promise-card b { font-size: 1.02rem; }
-a.promise-card span { font-size: .95rem; line-height: 1.5; color: #2b2a27; flex: 1; }
-a.promise-card em { font-style: normal; font-weight: 700; font-size: .85rem;
-  color: #7A6528; }
-.how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px; }
-.how-card { background: #fff; border-radius: 16px; padding: 16px 18px;
-  box-shadow: 0 8px 22px rgba(0,0,0,0.06); border-top: 4px solid GOLD;
-  transition: box-shadow .3s ease, transform .3s ease; scroll-margin: 90px; }
-.how-card h4 { font-family: SERIF; font-size: 1.15rem; margin: 0 0 6px; }
-.how-card p, .how-card li { font-size: .93rem; line-height: 1.5; color: #2b2a27; }
-.how-card ul { margin: 4px 0 6px 18px; padding: 0; }
-.how-card a, .how-sources a { color: #7A6528; font-weight: 600; }
-.how-card.how-flash { box-shadow: 0 0 0 4px GOLD, 0 14px 30px rgba(0,0,0,0.12);
-  transform: translateY(-2px); }
-.how-sources { margin-top: 12px; font-size: .9rem; color: DARKGRAY; line-height: 1.8; }
 #pantry-hero .pill { background: rgba(255,255,255,0.12); color: #fff;
   border: 1px solid rgba(207,184,124,0.55); border-radius: 999px;
   padding: 6px 14px; font-size: .85rem; backdrop-filter: blur(6px); }
@@ -239,6 +211,13 @@ th, th * { font-weight: 700 !important; color: #1C1B19; }
 /* readable text on lighter photo overlays */
 #pantry-hero h1, #pantry-hero p, .pantry-banner-photo h2, .pantry-banner-photo p {
   text-shadow: 0 2px 14px rgba(0,0,0,0.55); }
+
+/* Home: numbered path; the next step glows gold */
+.pantry-step { border: 2px solid transparent; transition: border-color .3s ease,
+  box-shadow .3s ease; }
+.pantry-step-next { border-color: GOLD !important;
+  box-shadow: 0 14px 34px rgba(207,184,124,0.35) !important; }
+.pantry-step-status p { color: DARKGRAY; margin: 2px 0 10px; min-height: 3em; }
 
 /* My Kitchen cards */
 .pk-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
@@ -487,136 +466,6 @@ def cookbook_html() -> str:
             f'alt="{html.escape(HERO_ALT)}"></div>')
 
 
-# Source links (each checked to load on 2026-11-30).
-USDA_FDC_URL = "https://fdc.nal.usda.gov/"
-KROGER_API_URL = "https://developer.kroger.com/"
-EPA_FOOD_URL = "https://www.epa.gov/sustainable-management-food"
-QWEN_URL = "https://huggingface.co/cyankiwi/Qwen3.6-35B-A3B-AWQ-4bit"
-NEMOTRON_URL = "https://huggingface.co/nvidia/Nemotron-3-Embed-1B-BF16"
-
-# Hero badges: (label, target). A URL opens in a new tab; "#how-..." jumps to
-# that part of "How Pantry Works" on the Help tab. Recipes are written by AI
-# and checked by Pantry, so "Verified Recipes" explains that rather than
-# pointing at an outside recipe source.
-HERO_PILLS = [
-    ("✅ Verified Recipes", "#how-verified"),
-    ("🥦 USDA Nutrition", USDA_FDC_URL),
-    ("🛒 Real Kroger Prices", KROGER_API_URL),
-    ("♻️ Less Food Waste", "#how-waste"),
-]
-
-
-def _pill(label: str, target: str) -> str:
-    import html
-    if target.startswith("#"):
-        return (f'<a class="pill" href="{target}" data-pantry-goto="{target[1:]}" '
-                f'title="How this works">{html.escape(label)}</a>')
-    return (f'<a class="pill" href="{target}" target="_blank" '
-            f'rel="noopener noreferrer" title="Opens the source in a new tab">'
-            f'{html.escape(label)} <span class="ext">↗</span></a>')
-
-
-# Home "How Pantry Keeps It Honest" cards: (title, text, How Pantry Works card)
-PROMISES = [
-    ("✅ Verified Recipes", "Every ingredient and amount is checked against "
-     "your kitchen before a recipe is verified.", "how-verified"),
-    ("🥦 Real Nutrition", "Calories and macros come from USDA FoodData "
-     "Central and Python math, never the AI's guess.", "how-nutrition"),
-    ("🛒 Real Kroger Prices", "Costs come from your nearest Kroger store, and "
-     "cheaper swaps are re-checked.", "how-prices"),
-    ("♻️ Less Food Waste", "Use What Spoils First cooks the oldest food "
-     "first, and I Cooked This keeps your kitchen list up to date.",
-     "how-waste"),
-]
-
-
-def promise_cards_html() -> str:
-    """The four promise cards; each opens its "How Pantry Works" card (with
-    the sources) on the Help tab, like the hero badges."""
-    import html
-    cards = "".join(
-        f'<a class="promise-card" href="#{target}" data-pantry-goto="{target}">'
-        f"<b>{html.escape(title)}</b><span>{html.escape(text)}</span>"
-        '<em>Learn more &amp; sources →</em></a>'
-        for title, text, target in PROMISES)
-    return f'<div class="promise-grid">{cards}</div>'
-
-
-def _ext(url: str, text: str) -> str:
-    return (f'<a href="{url}" target="_blank" rel="noopener noreferrer">'
-            f"{text} ↗</a>")
-
-
-HOW_IT_WORKS_HTML = (
-    '<div class="how-grid">'
-    '<div class="how-card" id="how-verified"><h4>✅ Verified Recipes</h4>'
-    "<p>Recipes are <b>written by an AI model</b> (Qwen, on the course "
-    "server), not copied from a recipe site. Pantry then <b>checks</b> "
-    "every one before calling it verified:</p><ul>"
-    "<li>every ingredient is in your kitchen (or staples), in an amount you "
-    "actually have; names are matched exactly, by alias, then with "
-    "Nemotron embeddings (similarity 0.92 or higher)</li>"
-    "<li>nutrition comes from USDA, prices from Kroger, both computed by "
-    "Python, never guessed by the AI</li>"
-    "<li>your diet, goals and budget are respected</li></ul>"
-    "<p>A recipe that fails gets the exact errors back and is rewritten "
-    "(up to 3 attempts). If it still fails, you see it marked "
-    "<b>UNVERIFIED</b> with every problem listed.</p></div>"
-    '<div class="how-card" id="how-nutrition"><h4>🥦 USDA Nutrition</h4>'
-    "<p>Calories, protein, carbs and fat come from the U.S. government's "
-    + _ext(USDA_FDC_URL, "USDA FoodData Central")
-    + " database: values per 100 g, multiplied by the grams in the recipe. "
-    "If USDA has no match for an ingredient, Pantry says so instead of "
-    "inventing a number.</p></div>"
-    '<div class="how-card" id="how-prices"><h4>🛒 Real Kroger Prices</h4>'
-    "<p>Prices come live from the "
-    + _ext(KROGER_API_URL, "Kroger Products API")
-    + " at the Kroger store nearest your ZIP code (within 50 miles). A "
-    "recipe is charged for the share of each package it uses; staples "
-    "like salt count as free. Without Kroger keys, prices show as "
-    "unavailable, never made up.</p></div>"
-    '<div class="how-card" id="how-waste"><h4>♻️ Less Food Waste</h4>'
-    "<p>According to the "
-    + _ext(EPA_FOOD_URL, "U.S. EPA")
-    + ", a family of four wastes almost $3,000 of food a year. Pantry "
-    "starts from what you already have: <b>♻️ Use What Spoils First</b> "
-    "cooks the items closest to going bad, the Home tab lists what to use "
-    "soon, and <b>🍳 I Cooked This</b> keeps your kitchen list accurate.</p>"
-    "</div></div>"
-    '<div class="how-sources"><b>All sources:</b> '
-    + " · ".join([_ext(USDA_FDC_URL, "USDA FoodData Central"),
-                  _ext(KROGER_API_URL, "Kroger Products API"),
-                  _ext(QWEN_URL, "Qwen3.6-35B-A3B (recipes, photos)"),
-                  _ext(NEMOTRON_URL, "Nemotron-3-Embed-1B (name matching)"),
-                  _ext(EPA_FOOD_URL, "EPA: Sustainable Management of Food")])
-    + "</div>"
-)
-
-# Hero badges like "#how-verified": open the Help tab, then scroll to and
-# briefly highlight that card.
-GOTO_JS = r"""<script>(function () {
-  document.addEventListener("click", function (e) {
-    var a = e.target.closest && e.target.closest("a[data-pantry-goto]");
-    if (!a) return;
-    e.preventDefault();
-    var id = a.getAttribute("data-pantry-goto");
-    var tab = [].slice.call(document.querySelectorAll('button[role="tab"]'))
-      .filter(function (t) { return t.innerText.indexOf("Help") !== -1; })[0];
-    if (tab) tab.click();
-    var tries = 0;
-    (function find() {
-      var el = document.getElementById(id);
-      if (el && el.offsetParent) {
-        el.scrollIntoView({behavior: "smooth", block: "center"});
-        el.classList.add("how-flash");
-        setTimeout(function () { el.classList.remove("how-flash"); }, 1800);
-      } else if (tries++ < 20) { setTimeout(find, 100); }
-    })();
-  });
-})();</script>"""
-HEAD = HEAD + GOTO_JS
-
-
 def hero_html() -> str:
     """The big Pantry hero (Home tab only): the kitchen photo."""
     return (
@@ -626,9 +475,10 @@ def hero_html() -> str:
         '<p class="tag">Cook beautifully from what you already have. Every '
         "recipe is checked against your kitchen, real USDA nutrition and real "
         "store prices.</p>"
-        '<div class="pills">'
-        + "".join(_pill(*p) for p in HERO_PILLS)
-        + "</div>"
+        '<div class="pills"><span class="pill">✅ Verified Recipes</span>'
+        '<span class="pill">🥦 USDA Nutrition</span>'
+        '<span class="pill">🛒 Real Kroger Prices</span>'
+        '<span class="pill">♻️ Less Food Waste</span></div>'
         "</div>"
     )
 
@@ -878,31 +728,129 @@ def kitchen_snapshot(db) -> str:
     return line
 
 
+def home_steps(db) -> dict:
+    """Status text for the three Home steps + which step to do next.
+
+    Returns {"kitchen", "goals", "cook", "next"} where next is 1, 2 or 3.
+    Step 2 (goals) is optional: it never blocks step 3.
+    """
+    from pantry.diet import describe, is_active
+    from pantry.targets import MacroTargets, consistency_problem
+
+    items = db.list_items()
+    if items:
+        kitchen = f"✅ **{len(items)} item(s) saved.**"
+        soon = sorted((i for i in items if i.get("days_left") is not None
+                       and i["days_left"] <= 2), key=lambda i: i["days_left"])
+        if soon:
+            kitchen += " ⏳ Use soon: " + ", ".join(i["name"] for i in soon[:3]) + "."
+    else:
+        kitchen = "👉 **Start here.** Snap a photo or type in what you have."
+
+    targets = db.get_targets()
+    diet = db.get_diet()
+    budget = db.get_budget()
+    goal_bits, problem = [], None
+    labels = {"energy_kcal": " kcal", "protein_g": " g protein",
+              "carbs_g": " g carbs", "fat_g": " g fat"}
+    if targets:
+        goal_bits.append(", ".join(f"{v:g}{labels[k]}" for k, v in targets.items()
+                                   if k in labels) + " per meal")
+        problem = consistency_problem(MacroTargets(
+            mode="per_meal",
+            values={k: v for k, v in targets.items() if k in labels},
+            tolerance_pct=targets.get("tolerance_pct", 10)))
+    if is_active(diet):
+        goal_bits.append(describe(diet))
+    if budget:
+        goal_bits.append(f"budget ${budget['max_cost']:.2f} per recipe")
+    if problem:
+        goals = ("⚠️ **These targets can't all be met:** " + problem +
+                 " Fix them, or recipes stay UNVERIFIED.")
+    elif goal_bits:
+        goals = "✅ " + "; ".join(goal_bits) + "."
+    else:
+        goals = ("Optional. Skip it for good food from what you have, or set "
+                 "calories, macros, a diet or a budget.")
+
+    plans = db.list_plans()
+    if plans:
+        cook = (f"Last plan: **{plans[0]['name']}** ({plans[0]['created_at']}). "
+                "Find it under 📚 Saved.")
+    else:
+        cook = "Make one recipe for tonight, or plan up to 7 days at once."
+
+    nxt = 1 if not items else (2 if problem else 3)
+    return {"kitchen": kitchen, "goals": goals, "cook": cook, "next": nxt}
+
+
+_STEP_CLASSES = ["pantry-card", "pantry-step"]
+
+
+def _select_tab(tab_id: str):
+    """Handler that switches the main Tabs to ``tab_id`` (no inputs)."""
+    def handler():
+        return gr.Tabs(selected=tab_id)
+    return handler
+
+
 def _home_tab(app, app_state):
-    """Big hero + quick-start cards. Returns the buttons and the tab id each
-    one opens (wired up once the Tabs container exists)."""
-    with gr.Tab(TABS[0], id="home"):
+    """Hero + a numbered 1-2-3 path. Returns [(button, target tab id)],
+    wired up once the Tabs container exists."""
+    with gr.Tab(TABS[0], id="home") as home_tab:
         gr.HTML(hero_html())
-        snapshot = gr.Markdown("", elem_classes=["pantry-banner"])
-        cards = [
-            ("🧺 Stock Your Kitchen", "Snap your fridge or type in what you "
-             "have. Pantry only cooks with what you save.",
-             "Go to Inventory →", "inventory"),
-            ("🍳 Cook Tonight", "A verified recipe from what you have, built "
-             "around tonight's craving.", "Make a Recipe →", "cook"),
-            ("🗓️ Plan the Week", "Up to 7 days of meals and one tidy "
-             "shopping list, grouped by aisle.", "Plan My Week →", "plan"),
+        section("🧭 Your Path: Three Steps")
+        intro("Work left to right. The gold card is your next step.")
+        buttons, cols, texts = [], [], []
+        steps = [
+            ("1 · Stock Your Kitchen",
+             [("🧺 Add or Review Food →", "inventory", "primary")]),
+            ("2 · Set Your Goals (Optional)",
+             [("🎯 Set Goals →", "targets", "secondary")]),
+            ("3 · Cook",
+             [("🍳 Make Tonight's Recipe →", "cook", "primary"),
+              ("🗓️ Plan My Week →", "plan", "secondary")]),
         ]
-        buttons = []
         with gr.Row(equal_height=True):
-            for title, text, label, target in cards:
-                with gr.Column(elem_classes=["pantry-card", "pantry-start"]):
+            for title, btns in steps:
+                with gr.Column(elem_classes=list(_STEP_CLASSES)) as col:
                     section(title)
-                    intro(text)
-                    buttons.append((gr.Button(label, variant="primary"), target))
+                    md = gr.Markdown("", elem_classes=["pantry-step-status"])
+                    for label, target, variant in btns:
+                        buttons.append((gr.Button(label, variant=variant), target))
+                cols.append(col)
+                texts.append(md)
         section("✨ How Pantry Keeps It Honest")
-        gr.HTML(promise_cards_html())
-        app.load(lambda: kitchen_snapshot(app_state.db), None, [snapshot])
+        promises = (
+            ("✅ Verified Recipes", "Every ingredient and amount is "
+             "checked against your kitchen before a recipe is "
+             "verified."),
+            ("🥦 Real Nutrition", "Calories and macros come from USDA "
+             "FoodData Central and Python math, never the AI's guess."),
+            ("🛒 Real Kroger Prices", "Costs come from your nearest "
+             "Kroger store, and cheaper swaps are re-checked."),
+            ("♻️ Less Food Waste", "Use What Spoils First cooks the "
+             "oldest food first, and I Cooked This keeps your kitchen "
+             "list up to date."),
+        )
+        with gr.Row(equal_height=True):
+            for title, text in promises:
+                with gr.Column(elem_classes=["pantry-card", "pk-promise"],
+                               min_width=200):
+                    gr.Markdown(f"**{title}**\n\n{text}")
+
+        def refresh():
+            st = home_steps(app_state.db)
+            out = [st["kitchen"], st["goals"], st["cook"]]
+            for i in range(3):
+                cls = list(_STEP_CLASSES) + (["pantry-step-next"]
+                                             if st["next"] == i + 1 else [])
+                out.append(gr.Column(elem_classes=cls))
+            return out
+
+        outputs = texts + cols
+        app.load(refresh, None, outputs)
+        home_tab.select(refresh, None, outputs)
     return buttons
 
 
@@ -1029,11 +977,15 @@ def _inventory_tab(app, app_state) -> None:
         def do_confirm(editor_df):
             rows = df_to_rows(editor_df)
             saved, skipped = confirm_rows(rows, app_state.db, source="scan")
-            msg = f"✅ Saved {saved} item(s) to inventory."
+            if saved == 0:
+                msg = "⚠️ Nothing to save yet. Scan a photo or add a row first."
+            else:
+                msg = (f"✅ Saved {saved} item(s) to your kitchen. **Next:** "
+                       "make tonight's recipe on 🍳 Cook Now or plan the week "
+                       "on 🗓️ Meal Plan (goals on 🎯 Targets & Budget are "
+                       "optional).")
             if skipped:
                 msg += f" Skipped {skipped} empty row(s)."
-            if saved == 0:
-                msg += " Add or edit rows first."
             return (empty_editor(), msg, *refresh_inventory(), [])
 
         def do_remove_inventory(selected_ids):
@@ -1629,10 +1581,15 @@ def _targets_tab(app, app_state) -> None:
         def do_save_zip(zip_code):
             zip_code = (zip_code or "").strip()
             app_state.db.set_kroger_zip(zip_code)
+            env_zip = getattr(app_state, "env_zip", None)
             if app_state.clients is not None:
-                app_state.clients.kroger.zip_code = zip_code or None
+                # cleared box -> back to the .env ZIP (it used to become None,
+                # so prices stopped working until a restart)
+                app_state.clients.kroger.zip_code = zip_code or env_zip
             if not zip_code:
-                return "Store ZIP cleared (falls back to .env if set)."
+                return (f"Store ZIP cleared — using {env_zip} from .env." if env_zip
+                        else "Store ZIP cleared. Prices need a ZIP: enter one "
+                             "here or set KROGER_ZIP_CODE in .env.")
             if app_state.clients is None:
                 return f"ZIP {zip_code} saved; price checks are unavailable (no credentials/services)."
             try:
@@ -2000,11 +1957,8 @@ def _find_plan(db, label: str):
 
 def _settings_tab(app, app_state) -> None:
     with gr.Tab(TABS[7], id="settings"):
-        banner("settings", "Help", "How Pantry Works",
-               "Where every recipe, number and price comes from, which "
-               "services are connected, and a quick guide to every tab.")
-        section("📖 How Pantry Works")
-        gr.HTML(HOW_IT_WORKS_HTML)
+        banner("settings", "Help", "How Pantry Is Set Up",
+               "Which services are connected, and a quick guide to every tab.")
         section("⚙️ Service Status")
         intro("Keys are read from `.env` only and are never shown here, just "
               "whether each service is set up.")
@@ -2087,6 +2041,8 @@ class AppState:
 
 def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
     app_state = AppState(clients, db)
+    # remember the .env ZIP so clearing the box in the app can fall back to it
+    app_state.env_zip = getattr(getattr(clients, "kroger", None), "zip_code", None)
     # honor a store ZIP saved in the app (overrides the .env default at runtime)
     saved_zip = db.get_kroger_zip()
     if clients is not None and saved_zip:
@@ -2120,8 +2076,11 @@ def build_ui(clients, db, *, title: str = "Pantry") -> gr.Blocks:
             _settings_tab(app, app_state)
         plan_event.then(refresh_plans, None, [plans_drop])
         for button, target in home_buttons:
-            button.click(lambda t=target: gr.Tabs(selected=t), None, [tabs],
-                         # land at the top of the new tab, not mid-page
-                         js="() => window.scrollTo({top: 0, behavior: 'smooth'})")
+            # Gradio 6.32 rejects a click that has BOTH a Python fn and js=
+            # ("Parameter `interrupted` is not a valid keyword argument"), so
+            # the tab switch and the scroll-to-top are two chained steps.
+            button.click(_select_tab(target), None, [tabs]).then(
+                None, None, None,
+                js="() => window.scrollTo({top: 0, behavior: 'smooth'})")
     app._pantry_state = app_state  # pragma: no cover (convenience handle)
     return app
