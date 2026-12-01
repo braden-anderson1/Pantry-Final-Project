@@ -25,11 +25,13 @@ verified.
 from __future__ import annotations
 
 import math
+import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from pantry.clients.base import MissingKeyError
 from pantry.clients.kroger import KrogerError
-from pantry.clients.usda import USDAError, USDAMissingKeyError
+from pantry.clients.usda import USDAError, USDAMissingKeyError, clean_query
 from pantry.matching import canonical_of, match_all, normalize_name
 from pantry.units import prorated_cost, to_grams
 
@@ -144,6 +146,56 @@ def common_fdc_id(name) -> int | None:
     return COMMON_FDC_IDS.get(canonical) if canonical else None
 
 
+def _food_words(text) -> list[str]:
+    """Lowercase, accent-free, singular words: "Jalapeño Peppers" ->
+    ["jalapeno", "pepper"]."""
+    text = unicodedata.normalize("NFKD", str(text or "").lower())
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    words = []
+    for word in re.findall(r"[a-z]+", text):
+        if word.endswith("oes") and len(word) > 4:      # tomatoes, potatoes
+            word = word[:-2]
+        elif word.endswith("ies") and len(word) > 4:    # berries
+            word = word[:-3] + "y"
+        elif word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+            word = word[:-1]
+        words.append(word)
+    return words
+
+
+def rank_usda_foods(name, foods: list[dict]) -> list[dict]:
+    """USDA search hits, most relevant first, dropping hits that don't name
+    the food. The last word of the ingredient is the food itself ("head
+    lettuce" -> lettuce), so a hit must contain it. Generic entries come
+    before branded, then the hits naming more of the words; ties keep USDA's
+    order."""
+    query = _food_words(clean_query(name))
+    if not query:
+        return list(foods)
+    head = query[-1]
+    described = [(i, f, _food_words(f.get("description")))
+                 for i, f in enumerate(foods)]
+    if not any(head in desc for _, _, desc in described):
+        # "garlic cloves": the last word is a unit, not the food. Then any
+        # hit naming one of the words will do.
+        head = None
+    scored = []
+    for index, food, desc in described:
+        matched = sum(1 for w in set(query) if w in desc)
+        if (head is not None and head not in desc) or matched == 0:
+            continue
+        first_part = _food_words(str(food.get("description") or "").split(",")[0])
+        scored.append((
+            1 if food.get("data_type") == "Branded" else 0,
+            -matched,
+            0 if (head or query[-1]) in first_part else 1,
+            index,
+            food,
+        ))
+    scored.sort(key=lambda row: row[:4])
+    return [row[-1] for row in scored]
+
+
 def compute_macro_totals(ingredients: list[dict], servings: int, usda_client):
     """USDA-based macros for a recipe.
 
@@ -177,9 +229,15 @@ def compute_macro_totals(ingredients: list[dict], servings: int, usda_client):
         if not foods:
             errors.append(f"no USDA food match for '{name}'")
             continue
-        # Generic (Foundation / SR Legacy / Survey) entries first: branded
-        # hits often lack calories ("GREEN ONIONS" brand had none live).
-        foods = sorted(foods, key=lambda f: f.get("data_type") == "Branded")
+        # Most relevant first: USDA ranks loosely, so "head lettuce" returned
+        # "Head cheese" and "jalapeño peppers" returned "Pepper steak" first.
+        # Entries that don't name the food itself are skipped. Then generic
+        # (Foundation / SR Legacy / Survey) before branded: branded hits
+        # often lack calories ("GREEN ONIONS" brand had none live).
+        foods = rank_usda_foods(name, foods)
+        if not foods:
+            errors.append(f"no USDA food match for '{name}'")
+            continue
         macros = None
         for food in foods[:3]:
             candidate = usda_client.food_nutrients(food["fdc_id"])
