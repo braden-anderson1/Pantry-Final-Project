@@ -67,8 +67,9 @@ class TestImageToDataUrl:
     def test_invalid_image_raises_friendly_error(self, tmp_path):
         bad = tmp_path / "bad.png"
         bad.write_bytes(b"not an image at all")
-        with pytest.raises(ScanError, match="Could not read image"):
+        with pytest.raises(ScanError, match="Couldn't read \"bad.png\" as a photo") as err:
             image_to_data_url(str(bad))
+        assert str(tmp_path) not in str(err.value)  # no temp-folder path shown
 
 
 class TestNormalize:

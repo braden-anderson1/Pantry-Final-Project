@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 
 from pantry.matching import match_all
+from pantry.text import md_escape
 from pantry.units import to_grams
 
 # below this share of the original row (or 1 g) a row counts as used up
@@ -82,10 +83,10 @@ def plan_deduction(recipe: dict, items: list[dict], staples) -> dict:
             short = (f" (recipe wanted {need:.0f} g, about "
                      f"{remaining:.0f} g more than you had)"
                      if remaining > 1 else "")
-            lines.append(f"- **{name}**: {'; '.join(changed)}{short}")
+            lines.append(f"- **{md_escape(name)}**: {'; '.join(changed)}{short}")
     skipped = sorted(set(skipped))
     for name in skipped:
-        lines.append(f"- **{name}**: amount unknown (unit can't be "
+        lines.append(f"- **{md_escape(name)}**: amount unknown (unit can't be "
                      "converted) — update it by hand on the Inventory tab")
     return {"updates": updates, "deletes": deletes, "lines": lines,
             "skipped": skipped}

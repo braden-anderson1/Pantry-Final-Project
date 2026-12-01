@@ -261,7 +261,9 @@ th, th * { font-weight: 700 !important; color: #1C1B19; }
 .pk-card.pk-urgent { border-left-color: #D64545; }
 .pk-card.pk-soon { border-left-color: #E0A030; }
 .pk-card.pk-fresh { border-left-color: #6BA368; }
-.pk-name { font-weight: 700; font-size: 1rem; color: #1C1B19; line-height: 1.3; }
+.pk-name { font-weight: 700; font-size: 1rem; color: #1C1B19; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; }
 .pk-row { display: flex; justify-content: space-between; align-items: center; gap: 8px;
   flex-wrap: wrap; }
 .pk-qty { background: #F3ECD9; color: #5E4B1E; border-radius: 8px; padding: 3px 9px;
@@ -798,7 +800,9 @@ def _freshness(days) -> tuple[str, str]:
     if days is None:
         return "none", "No date"
     days = int(days)
-    if days <= 0:
+    if days < 0:
+        return "urgent", "⚠️ Past date"
+    if days == 0:
         return "urgent", "⏳ Use today"
     if days <= 2:
         return "urgent", f"⏳ {days} day{'s' if days != 1 else ''} left"
@@ -843,7 +847,8 @@ def kitchen_cards_html(items: list[dict]) -> str:
                       else "✍️ Added")
             out.append(
                 f'<div class="pk-card pk-{cls}">'
-                f'<div class="pk-name">{html.escape(name)}</div>'
+                f'<div class="pk-name" title="{html.escape(name)}">'
+                f'{html.escape(name)}</div>'
                 f'<div class="pk-row"><span class="pk-qty">'
                 f'{html.escape(_amount(item))}</span>'
                 f'<span class="pk-badge pk-badge-{cls}">{badge}</span></div>'
@@ -864,6 +869,7 @@ def remove_choices(items: list[dict]) -> list[tuple[str, str]]:
 def kitchen_snapshot(db) -> str:
     """One line about the user's kitchen for the Home tab."""
     items = db.list_items()
+    from pantry.text import md_escape
     if not items:
         return ("🧺 **Your kitchen is empty.** Start by stocking it: snap a "
                 "photo or type in what you have.")
@@ -871,7 +877,7 @@ def kitchen_snapshot(db) -> str:
                    and i["days_left"] <= 2), key=lambda i: i["days_left"])
     line = f"🧺 **{len(items)} item(s) in your kitchen.**"
     if soon:
-        names = ", ".join(i["name"] for i in soon[:3])
+        names = ", ".join(md_escape(i["name"]) for i in soon[:3])
         more = f" and {len(soon) - 3} more" if len(soon) > 3 else ""
         line += (f" ⏳ Use soon: {names}{more}. Tick **♻️ Use What Spoils "
                  "First** in Cook Now.")
@@ -1039,13 +1045,17 @@ def _inventory_tab(app, app_state) -> None:
         def do_remove_inventory(selected_ids):
             # The picker's values are item IDs, so removal can never hit the
             # wrong item even if another browser tab changed the list.
+            existing = {i["id"] for i in app_state.db.list_items()}
             removed = 0
             for value in selected_ids or []:
                 try:
-                    app_state.db.delete_item(int(value))
+                    item_id = int(value)
                 except (TypeError, ValueError):
                     continue
-                removed += 1
+                if item_id in existing:  # only count what really was there
+                    app_state.db.delete_item(item_id)
+                    existing.discard(item_id)
+                    removed += 1
             msg = (f"🗑️ Removed {removed} item(s)." if removed else
                    "Choose items to remove first.")
             return (*refresh_inventory(), msg)
@@ -1533,6 +1543,8 @@ def _reverse_tab(app, app_state) -> None:
                        f"⚠️ Recipe written, but **UNVERIFIED** for "
                        f"macros/prices — errors below.")
                 return msg, dish_text, format_recipe_markdown(out["recipe"], report), comp_text
+            except ScanError as exc:  # unreadable photo: not a service problem
+                return f"⚠️ {exc}", "", "_No recipe yet._", ""
             except Exception as exc:
                 return (friendly_error("reverse engineer the photo", exc), "",
                         "_No recipe yet._", "")
@@ -1627,7 +1639,13 @@ def _targets_tab(app, app_state) -> None:
                 zip_status = gr.Markdown("")
 
         def do_save_zip(zip_code):
+            import re
             zip_code = (zip_code or "").strip()
+            if zip_code and not re.fullmatch(r"\d{5}", zip_code):
+                # "abcde" used to be saved, then every price lookup failed
+                # with a raw API error
+                return (f"⚠️ \"{zip_code}\" isn't a 5-digit US ZIP code, so it "
+                        "wasn't saved.")
             app_state.db.set_kroger_zip(zip_code)
             if app_state.clients is not None:
                 app_state.clients.kroger.zip_code = zip_code or None

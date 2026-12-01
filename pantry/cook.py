@@ -694,7 +694,8 @@ def format_recipe_markdown(recipe: dict, report, *,
         qty = ing.get("quantity_g")
         qty_txt = f"{qty:g} g" if qty is not None else ""
         note = f"  _{ing.get('note')}_" if ing.get("note") else ""
-        lines.append(f"- {ing['name']} — {qty_txt}{note}")
+        from pantry.text import md_escape
+        lines.append(f"- {md_escape(ing['name'])} — {qty_txt}{note}")
     lines.append("")
     steps = recipe.get("instructions", [])
     if steps:

@@ -514,3 +514,68 @@ def test_promise_cards_link_to_how_pantry_works():
     for target in targets:
         assert f'id="{target}"' in HOW_IT_WORKS_HTML
     assert cards.count("Learn more &amp; sources") == 4
+
+
+
+# -- in-depth bug test, 2026-11-30 ----------------------------------------------
+
+@pytest.mark.parametrize("avoid,name", [
+    ("tomatoes", "tomato paste"), ("tomatoes", "tomato"), ("cherries", "cherry"),
+    ("strawberries", "strawberry jam"), ("peanuts", "peanut butter"),
+])
+def test_never_use_list_blocks_singular_forms(avoid, name):
+    # "never use tomatoes" used to allow "tomato" (stem "tomatoe" matched nothing)
+    from pantry.diet import violations
+    assert violations([name], {"rules": [], "avoid": [avoid]})
+
+
+@pytest.mark.parametrize("rule,name,blocked", [
+    ("vegetarian", "hamburger patties", True), ("vegetarian", "pastrami", True),
+    ("vegetarian", "bratwurst", True), ("vegetarian", "veggie burger", False),
+    ("vegetarian", "black bean burger", False), ("vegetarian", "vegetarian sausage", False),
+    ("gluten-free", "udon", True), ("gluten-free", "pizza dough", True),
+    ("gluten-free", "pretzels", True), ("gluten-free", "teriyaki sauce", True),
+    ("gluten-free", "malt vinegar", True), ("gluten-free", "rice noodles", False),
+    ("gluten-free", "gluten-free pasta", False), ("gluten-free", "pasta", True),
+    ("dairy-free", "half-and-half", True), ("dairy-free", "dairy-free cheese", False),
+    ("dairy-free", "coconut milk", False), ("nut-free", "pesto", True),
+    ("nut-free", "nutmeg", False),
+])
+def test_diet_rules_catch_missed_foods(rule, name, blocked):
+    from pantry.diet import violations
+    assert bool(violations([name], {"rules": [rule], "avoid": []})) is blocked
+
+
+def test_negative_or_absurd_amounts_are_not_saved():
+    from pantry.scan import normalize_candidate
+    assert normalize_candidate({"name": "rice", "quantity": -5})["quantity"] is None
+    assert normalize_candidate({"name": "rice", "quantity": float("inf")})["quantity"] is None
+    assert normalize_candidate({"name": "rice", "quantity": 0})["quantity"] == 0
+
+
+def test_names_are_shown_literally_in_markdown(db):
+    from pantry.text import md_escape
+    from pantry.ui import kitchen_snapshot
+    out = md_escape("**bold** [x](http://e.com) <img> www.x.com")
+    assert out.startswith(r"\*\*bold\*\* \[x\]\(")
+    assert r"\<img\>" in out
+    assert "http://" not in out and "www." not in out  # no auto-links
+    db.add_items([{"name": "[link](http://e.com)", "days_left": 1}])
+    assert "\\[link\\]" in kitchen_snapshot(db)
+
+
+def test_zip_must_be_five_digits_and_remove_counts_real_items(db):
+    from pantry.ui import build_ui
+    db.add_items([{"name": "a"}])
+    app = build_ui(None, db)
+    fns = {f.name: f.fn for f in app.fns.values()}
+    assert "isn't a 5-digit" in fns["do_save_zip"]("abcde")
+    assert db.get_kroger_zip() in (None, "")
+    real = str(db.list_items()[0]["id"])
+    assert "Removed 1" in fns["do_remove_inventory"](["99999", "abc", real])[2]
+
+
+def test_past_date_badge():
+    from pantry.ui import _freshness
+    assert _freshness(-3) == ("urgent", "⚠️ Past date")
+    assert _freshness(0) == ("urgent", "⏳ Use today")

@@ -75,9 +75,10 @@ def image_to_data_url(path: str, max_side: int = 1024) -> str:
         buf = io.BytesIO()
         img.save(buf, format=fmt)
     except (OSError, ValueError) as exc:
+        import os
         raise ScanError(
-            f"Could not read image {path}. Please upload a valid photo "
-            "(JPG/PNG) and try again."
+            f"Couldn't read \"{os.path.basename(str(path))}\" as a photo. "
+            "Please upload a JPG or PNG image and try again."
         ) from exc
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/{fmt.lower()};base64,{encoded}"
@@ -88,12 +89,16 @@ def normalize_candidate(row: dict) -> dict:
     name = specific_name(_clean_text(row.get("name")))
 
     def to_float(value):
+        """A usable amount, or None. Negative or non-finite amounts ("-5 lb")
+        were saved before and then couldn't be checked against recipes."""
+        import math
         if value in (None, ""):
             return None
         try:
-            return float(value)
+            number = float(value)
         except (TypeError, ValueError):
             return None
+        return number if math.isfinite(number) and number >= 0 else None
 
     def to_int(value):
         if value in (None, ""):

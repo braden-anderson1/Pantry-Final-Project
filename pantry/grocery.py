@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 
 from pantry.matching import canonical_of, match_all, normalize_name
+from pantry.text import md_escape
 from pantry.units import to_grams
 
 FROZEN = {"frozen", "ice cream", "freezer"}
@@ -301,11 +302,11 @@ def build_shopping_list(
                 f"{need['covered_by']:g} g)"
                 if need.get("covered_by") else ""
             )
-            lines.append(f"- {label} — {grams:.0f} g{hint}{extra}")
+            lines.append(f"- {md_escape(label)} — {grams:.0f} g{hint}{extra}")
     if check:
         lines.append("\n**🏠 Check at Home** (you have some; amount unknown)")
         for need in sorted(check.values(), key=lambda n: sorted(n["names"])[0]):
-            lines.append(f"- {sorted(need['names'])[0]} — need "
+            lines.append(f"- {md_escape(sorted(need['names'])[0])} — need "
                          f"{need['grams']:.0f} g; you have {need['on_hand']}")
     return {
         "to_buy": to_buy,

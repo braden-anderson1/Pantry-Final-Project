@@ -19,7 +19,10 @@ from pantry.matching import normalize_name
 _MEAT = ["beef", "steak", "chicken", "pork", "bacon", "ham", "turkey",
          "sausage", "lamb", "veal", "venison", "duck", "goose", "salami",
          "pepperoni", "prosciutto", "chorizo", "hot dog", "meatball",
-         "meat", "brisket", "jerky", "gelatin", "lard"]
+         "meat", "brisket", "jerky", "gelatin", "lard",
+         # added after the 2026-11-30 bug test (these got through)
+         "hamburger", "burger", "pastrami", "bratwurst", "kielbasa",
+         "rib", "mince", "liver", "oxtail", "meatloaf", "gyro"]
 _FISH = ["fish", "salmon", "tuna", "cod", "tilapia", "trout", "halibut",
          "sardine", "anchovy", "mackerel", "catfish", "mahi", "pollock"]
 _SHELLFISH = ["shrimp", "prawn", "crab", "lobster", "scallop", "clam",
@@ -34,10 +37,17 @@ _GLUTEN = ["wheat", "flour", "bread", "pasta", "spaghetti", "noodle",
            "macaroni", "tortilla", "barley", "rye", "couscous", "bulgur",
            "semolina", "soy sauce", "cracker", "breadcrumb", "panko",
            "bun", "bagel", "pita", "croissant", "cereal", "beer", "seitan",
-           "farro", "orzo", "biscuit", "cake", "cookie", "dumpling"]
+           "farro", "orzo", "biscuit", "cake", "cookie", "dumpling",
+           # added after the 2026-11-30 bug test (these got through)
+           "udon", "soba", "ramen", "dough", "pretzel", "crouton",
+           "gnocchi", "teriyaki", "malt", "pancake", "waffle", "muffin",
+           "pizza", "naan", "brioche", "baguette", "matzo", "graham",
+           "cornbread", "flatbread", "crust"]
 _NUTS = ["peanut", "almond", "cashew", "walnut", "pecan", "pistachio",
          "hazelnut", "macadamia", "brazil nut", "pine nut", "nut",
-         "praline", "marzipan", "nutella"]
+         "praline", "marzipan", "nutella",
+         # added after the 2026-11-30 bug test (these got through)
+         "pesto", "nougat", "frangipane", "gianduja"]
 
 # name fragments that look like a forbidden word but are fine
 _SAFE = {
@@ -54,7 +64,8 @@ _SAFE = {
     "nut-free": ["nutmeg", "butternut", "coconut", "water chestnut",
                  "donut", "doughnut", "nutritional yeast"],
     "vegetarian": ["veggie burger", "plant-based", "beyond meat",
-                   "impossible", "meatless", "vegan", "eggplant"],
+                   "impossible", "meatless", "vegan", "eggplant",
+                   "bean burger", "black bean burger"],
 }
 _SAFE["vegan"] = (_SAFE["vegetarian"] + _SAFE["dairy-free"]
                   + _SAFE["egg-free"])
@@ -79,10 +90,43 @@ def _has_word(text: str, word: str) -> bool:
     return re.search(pattern, text) is not None
 
 
+def _plain(text) -> str:
+    """Lowercase, hyphens as spaces, single spaces ("Half-and-Half" ->
+    "half and half"), so hyphenated names can't slip past the word lists."""
+    return " ".join(str(text or "").lower().replace("-", " ").split())
+
+
+# A product that labels itself for the rule ("gluten-free pasta", "dairy-free
+# cheese", "vegan butter") is the safe version of that food.
+_FREE_LABELS = {
+    "gluten-free": ["gluten free"],
+    "dairy-free": ["dairy free", "non dairy", "vegan"],
+    "egg-free": ["egg free", "vegan"],
+    "nut-free": ["nut free"],
+    "vegetarian": ["vegetarian", "vegan", "meatless", "plant based"],
+    "vegan": ["vegan", "plant based"],
+    "pescatarian": ["vegetarian", "vegan", "meatless", "plant based"],
+    "shellfish-free": ["shellfish free"],
+}
+
+
 def _strip_safe(text: str, rule: str) -> str:
+    if any(_has_word(text, label) for label in _FREE_LABELS.get(rule, [])):
+        return ""
     for safe in _SAFE.get(rule, []):
-        text = text.replace(safe, " ")
+        text = text.replace(_plain(safe), " ")
     return text
+
+
+def _forms(term: str) -> set[str]:
+    """A never-use term in singular and plural-ish forms: "tomatoes" also
+    blocks "tomato", "strawberries" also blocks "strawberry" (the old
+    strip-one-'s' rule gave "tomatoe" / "strawberrie", matching nothing)."""
+    term = _plain(term)
+    forms = {term, _plain(normalize_name(term))}
+    if term.endswith("s") and len(term) > 3:
+        forms.add(term[:-1])
+    return {f for f in forms if f}
 
 
 def clean_diet(diet: dict | None) -> dict:
@@ -132,11 +176,11 @@ def violations(ingredient_names, diet: dict | None) -> list[str]:
     d = clean_diet(diet)
     out = []
     for raw in ingredient_names:
-        raw_text = " ".join(str(raw or "").lower().split())
+        raw_text = _plain(raw)
         if not raw_text:
             continue
         # check the raw text AND the normalized name ("Large Eggs" -> egg)
-        texts = {raw_text, normalize_name(raw)}
+        texts = {raw_text, _plain(normalize_name(raw))}
         for rule in d["rules"]:
             hit = next((w for w in DIET_RULES[rule]
                         for t in texts if _has_word(_strip_safe(t, rule), w)),
@@ -144,8 +188,7 @@ def violations(ingredient_names, diet: dict | None) -> list[str]:
             if hit:
                 out.append(f"'{raw}' breaks your {rule} rule ({hit})")
         for term in d["avoid"]:
-            stem = term[:-1] if term.endswith("s") and len(term) > 3 else term
-            if any(_has_word(t, stem) or _has_word(t, term) for t in texts):
+            if any(_has_word(t, form) for t in texts for form in _forms(term)):
                 out.append(f"'{raw}' is on your never-use list ({term})")
     return out
 
