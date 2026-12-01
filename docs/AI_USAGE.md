@@ -16,12 +16,15 @@ tools; see README → Model / API stack.
 | **Claude Code** with **Claude Opus 5.5** (Anthropic) | Jack Collins (16 of 17 commits credit it) | Bug bashes and fixes (amounts, units, retries, pricing, allergy/diet gaps, input checks); the UI redesign (CU colors, Home tab, photo banners, My Kitchen cards, cravings and sliders, source links); docs |
 | **Claude Code** with **Claude Opus 5.5** | Lucas Schanz | Cook Now preferences, diet & allergies, I Cooked This, cost per serving, dark-mode readability |
 | **Claude Code** with **Claude Opus 5.5** | Marco Schanz (15 of 18 commits credit it) | Loading overlay, impossible-goal warning, guided 1-2-3 Home path, Goals auto-balance / Balance for Me, USDA lookup fix |
-| *To fill in* | braden-anderson1 | Initial build (first commit). The commit doesn't record the tool or model. |
-| *To fill in* | esteinmetz23 | Runtime QA report and its fixes. The commits don't record the tool or model. |
+| **Hermes Agent** with **DeepSeek-V4-Flash-0731** (class endpoint, port 9000) | Braden Anderson (braden-anderson1) | Initial build of the app (first commit) |
+| **Hermes Agent** with **DeepSeek-V4-Flash-0731** (class endpoint, port 9000) | Ethan Steinmetz (esteinmetz23) | Runtime QA report and its fixes |
 | **ChatGPT** (OpenAI) | Jack Collins | The "Pantry: The Cookbook" cover image on the Saved tab (see docs/SOURCES.md) |
 
-Every AI-assisted commit is marked with a `Co-Authored-By: Claude …` line,
-so `git log` shows exactly which changes had AI help.
+Commits made with Claude Code carry a `Co-Authored-By: Claude …` line, so
+`git log` shows exactly which changes had its help. Hermes Agent doesn't add
+such a line, so Braden's and Ethan's commits are credited here instead. The
+model for Hermes is the one the class endpoint serves for it
+(`deepseek-ai/DeepSeek-V4-Flash-0731`, per the class endpoints handout).
 
 ## Where the AI got it wrong, and how we caught it
 
