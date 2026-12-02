@@ -47,6 +47,53 @@ def test_goal_boxes_are_wired(db):
     app = build_ui(None, db)
     names = [f.name for f in app.fns.values()]
     assert names.count("fill_carbs") == 3
+    # the goal check also follows the Target Mode radio
+    assert all(len(f.inputs) == 6 for f in app.fns.values()
+               if f.name in ("fill_carbs", "fill_calories", "do_balance"))
     assert names.count("fill_calories") == 1
     balance = [f for f in app.fns.values() if f.name == "do_balance"]
     assert len(balance) == 1 and len(balance[0].outputs) == 6
+
+
+# -- 2026-12-01 bug bash: mode-aware check, odd numbers ------------------------
+
+def test_3000_per_meal_is_flagged_as_a_daily_goal():
+    w = goal_warnings(3000, 40, 552, 70, 20, mode="per_meal")
+    assert any("switch Target Mode to Daily" in x for x in w)
+    assert any("Protein is only 5%" in x for x in w)
+    assert any("Carbs are 74%" in x for x in w)
+
+
+def test_daily_goals_are_checked_per_meal():
+    assert goal_warnings(2400, 150, 270, 80, 15, mode="daily") == []
+    # 45 g fat a day is 15 g a meal: at 15% that's only ±2.2 g per meal
+    w = goal_warnings(1800, 100, 240, 45, 15, mode="daily")
+    assert any("per meal" in x and "fat ±2.2 g" in x for x in w)
+
+
+def test_balance_fixes_low_protein_and_high_carbs():
+    v = suggest_balanced(3000, 40, 552, 70)
+    assert v == {"energy_kcal": 3000, "protein_g": 150, "carbs_g": 442,
+                 "fat_g": 70}
+    assert goal_warnings(3000, 150, 442, 70, 20, mode="daily") == []
+
+
+def test_odd_numbers_never_crash():
+    odd = [float("inf"), float("-inf"), float("nan"), -500, "", None, "abc",
+           1e308, "1e999"]
+    for value in odd:
+        goal_warnings(value, 40, value, 10, value)
+        suggest_balanced(value, value, 50, 10)
+        balance_carbs(value, 40, value)
+        goal_check_text(value, 40, 50, value, 10, "Daily")
+
+
+def test_off_mode_has_no_warnings():
+    assert goal_warnings(600, 40, 100, 10, 15, mode="none") == []
+    assert goal_check_text(600, 40, 100, 10, 15, "Off").startswith("ℹ️")
+
+
+def test_small_meal_and_wide_tolerance_wording():
+    w = goal_warnings(100, 5, 13, 3, 30)
+    assert any("snack, not a meal" in x for x in w)
+    assert not any("Raise the tolerance" in x for x in w)   # already 30%
