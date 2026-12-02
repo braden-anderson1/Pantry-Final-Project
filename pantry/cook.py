@@ -408,6 +408,89 @@ def scale_to_targets(recipe: dict, macro_data: dict, macro_targets: dict) -> dic
 # Backwards-compatible alias used by earlier callers/tests.
 scale_to_energy_target = scale_to_targets
 
+# How far fit_composition may move one ingredient: half to 1.75x keeps it
+# the same dish (live, 300 g beef + 30 g butter + 240 g bread was 47 g fat
+# against a 30 g target; less beef and butter, more bread fixes it).
+FIT_MIN, FIT_MAX = 0.5, 1.75
+FIT_NOTE = ("Amounts were adjusted to fit your goals: use the amounts in "
+            "the ingredient list.")
+
+
+def fit_composition(recipe: dict, macro_data: dict, macro_targets: dict) -> dict:
+    """Deterministically re-weight ingredients so per-serving macros land on
+    the targets, when uniform scaling (scale_to_targets) can't: the recipe
+    is the right size but too fatty, or short on carbs.
+
+    Macros are linear in grams, so this is exact math on the USDA numbers
+    the verifier already computed: minimise the relative miss on every set
+    target, each ingredient kept between FIT_MIN and FIT_MAX of the model's
+    amount (projected gradient descent; at most ~15 ingredients). Returns an
+    unchanged copy when nothing can move or nothing improves. The caller
+    must re-verify: the result is only shown as verified if it passes.
+    """
+    import copy
+
+    keys = [k for k in MACRO_FIELDS if macro_targets.get(k)]
+    rows = (macro_data or {}).get("per_ingredient") or []
+    servings = max(1, int(recipe.get("servings", 1) or 1))
+    if not keys or not rows:
+        return copy.deepcopy(recipe)
+    targets = {k: float(macro_targets[k]) for k in keys}
+    # per-serving contribution of each ingredient at its current amount
+    contrib = [[float(r.get(k) or 0.0) / servings for k in keys] for r in rows]
+    names = [str(r.get("name", "")).strip().lower() for r in rows]
+    n = len(rows)
+
+    def loss(x):
+        total = 0.0
+        for j, k in enumerate(keys):
+            got = sum(x[i] * contrib[i][j] for i in range(n))
+            total += ((got - targets[k]) / targets[k]) ** 2
+        return total
+
+    def grad(x):
+        g = [0.0] * n
+        for j, k in enumerate(keys):
+            got = sum(x[i] * contrib[i][j] for i in range(n))
+            d = 2 * (got - targets[k]) / targets[k] ** 2
+            for i in range(n):
+                g[i] += d * contrib[i][j]
+        return g
+
+    x = [1.0] * n
+    start = best = loss(x)
+    step = 1.0
+    for _ in range(400):
+        g = grad(x)
+        while step > 1e-9:
+            trial = [min(FIT_MAX, max(FIT_MIN, x[i] - step * g[i]))
+                     for i in range(n)]
+            value = loss(trial)
+            if value < best:
+                x, best = trial, value
+                step *= 1.5
+                break
+            step /= 2
+        else:
+            break
+    if best >= start * 0.98:
+        return copy.deepcopy(recipe)
+    factor = dict(zip(names, x))
+    new_recipe = copy.deepcopy(recipe)
+    changed = False
+    for ing in new_recipe.get("ingredients", []):
+        f = factor.get(str(ing.get("name", "")).strip().lower())
+        qty = ing.get("quantity_g")
+        if f is None or not qty or abs(f - 1.0) < 0.02:
+            continue
+        ing["quantity_g"] = float(max(1, round(float(qty) * f)))
+        changed = True
+    if changed:
+        steps = list(new_recipe.get("instructions") or [])
+        if FIT_NOTE not in steps:
+            new_recipe["instructions"] = [FIT_NOTE, *steps]
+    return new_recipe
+
 
 def targets_impossible(macro_targets: dict | None) -> bool:
     """True when per-serving targets (verify format) can't all be met at once
@@ -573,6 +656,14 @@ def generate_recipe(
             scaled_report = verify(scaled, attempt)
             if scaled_report.passed:
                 return scaled, [*reports, scaled_report]
+            # Right size, wrong mix (too fatty, short on carbs): re-weight
+            # the ingredients, still exact math, and re-verify.
+            fitted = fit_composition(recipe, report.macros or {},
+                                     macro_targets)
+            if fitted != recipe:
+                fitted_report = verify(fitted, attempt)
+                if fitted_report.passed:
+                    return fitted, [*reports, fitted_report]
         feedback = "\n".join(f"- {e}" for e in fixable)
         if macro_targets:
             feedback += (
