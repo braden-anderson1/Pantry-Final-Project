@@ -19,6 +19,7 @@ tools; see README → Model / API stack.
 | **Hermes Agent** with **DeepSeek-V4-Flash-0731** (class endpoint, port 9000) | Braden Anderson (braden-anderson1) | Initial build of the app (first commit) |
 | **Hermes Agent** with **DeepSeek-V4-Flash-0731** (class endpoint, port 9000) | Ethan Steinmetz (esteinmetz23) | Runtime QA report and its fixes |
 | **ChatGPT** (OpenAI) | Jack Collins | The "Pantry: The Cookbook" cover image on the Saved tab (see docs/SOURCES.md) |
+| **Claude Code** with **Claude Opus 5.5** | Jack Collins | The final presentation in `presentation/`: slide text, speaker notes and demo script drawn from this repo, its docs and git history; the HTML deck’s animations and architecture diagram; the build script |
 
 Commits made with Claude Code carry a `Co-Authored-By: Claude …` line, so
 `git log` shows exactly which changes had its help. Hermes Agent doesn't add

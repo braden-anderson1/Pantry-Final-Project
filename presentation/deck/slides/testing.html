@@ -1,0 +1,26 @@
+<section id="testing">
+<p class="eyebrow">Bug testing</p>
+<h2 class="title">We tried hard to break it</h2>
+<div class="problem-grid">
+<div class="problem-col">
+<div class="card stat rise" style="--i:0">
+<p class="big">526</p>
+<p class="body">automated tests, run on every change, with the APIs faked so they run in seconds</p>
+</div>
+<div class="card stat rise" style="--i:1">
+<p class="big">87</p>
+<p class="body">bugs found and fixed, each logged in <b>docs/BUG_LOG.md</b></p>
+</div>
+</div>
+<div class="card rise" style="--i:2">
+<h3>Bugs the tests missed</h3>
+<p class="body">Found only by using the real app with live data:</p>
+<p class="catch"><b>Used food you don’t have.</b> A recipe called for 300 g of chicken when the kitchen had 100 g.</p>
+<p class="catch"><b>Wrong price.</b> Gluten-free bread was priced as hummus: $20.62 instead of $7.26.</p>
+<p class="catch"><b>Missed allergy.</b> Blocking “tomatoes” didn’t block “tomato”.</p>
+</div>
+</div>
+<aside>SPEAKER 3 — about 35 seconds.
+We tested in layers: 526 automated tests with the APIs faked, a live smoke test against the real servers, end-to-end runs, clicking through every tab, and bad input on purpose. All 87 bugs we found are logged in docs/BUG_LOG.md.
+The worst bugs only showed up with live data: a recipe using 300 grams of chicken when we had 100, gluten-free bread priced as hummus, and a “tomatoes” allergy that didn’t block “tomato”. All three passed the automated tests.</aside>
+</section>

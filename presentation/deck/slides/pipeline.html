@@ -1,0 +1,34 @@
+<section id="pipeline">
+<p class="eyebrow">How it works</p>
+<h2 class="title">The AI writes; Pantry verifies</h2>
+<div class="flow">
+<div class="flow-box rise" style="--i:0">
+<p class="flow-label">Stock</p>
+<p class="flow-text">Photos → items you confirm</p>
+</div>
+<x-connector class="flow-arrow" head="end"></x-connector>
+<div class="flow-box rise" style="--i:1">
+<p class="flow-label">Generate</p>
+<p class="flow-text">Qwen writes a recipe as structured data</p>
+</div>
+<x-connector class="flow-arrow" head="end"></x-connector>
+<div class="flow-box verify rise" style="--i:2">
+<p class="flow-label">Verify</p>
+<p class="flow-text">Kitchen · USDA · Kroger · diet · goals</p>
+</div>
+<x-connector class="flow-arrow" head="end"></x-connector>
+<div class="flow-box rise" style="--i:3">
+<p class="flow-label">Result</p>
+<p class="flow-text">✅ Verified, or retried with the exact errors</p>
+</div>
+</div>
+<div class="checks rise" style="--i:4">
+<p class="check"><b>In your kitchen?</b> Every ingredient and amount matched to what you saved</p>
+<p class="check"><b>Real nutrition?</b> USDA FoodData Central per 100 g, math done in Python</p>
+<p class="check"><b>Real price?</b> Your nearest Kroger, charged for the share of each package used</p>
+</div>
+<aside>SPEAKER 1 — about 35 seconds, then hand to the demo.
+The model, Qwen on the class server, writes the recipe as structured data. Our code then checks it: is every ingredient and amount in your kitchen, are the macros right per USDA, what does it cost at your nearest Kroger, and does it respect your diet, allergies and goals.
+If a check fails, the AI gets the exact errors and tries again, up to three times. If it still fails, you see it marked UNVERIFIED with every problem listed.
+Now [Demo A] and [Demo B] will show you the real thing.</aside>
+</section>
