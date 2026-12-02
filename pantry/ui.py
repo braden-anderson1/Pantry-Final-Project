@@ -1648,13 +1648,19 @@ def _reverse_tab(app, app_state) -> None:
 
 # -- Targets & Budget tab -----------------------------------------------------
 
-def goal_check_text(kcal, protein, carbs, fat, tolerance) -> str:
+def goal_check_text(kcal, protein, carbs, fat, tolerance, mode="Per Meal") -> str:
     """Live line under the goal boxes: ✅ realistic, or ⚠️ with the reasons
-    recipes would come back UNVERIFIED."""
-    from pantry.targets import goal_warnings
-    if not any(float(v or 0) for v in (kcal, protein, carbs, fat)):
+    recipes would come back UNVERIFIED. ``mode`` is the Target Mode radio
+    value ("Off", "Per Meal", "Daily")."""
+    from pantry.targets import _num, goal_warnings
+    if not any(_num(v) for v in (kcal, protein, carbs, fat)):
         return ""
-    warnings = goal_warnings(kcal, protein, carbs, fat, tolerance)
+    if str(mode or "").lower() in ("off", "none", "disabled"):
+        return ("ℹ️ **Goal check:** Target Mode is Off, so recipes aren't "
+                "held to these numbers. Pick Per Meal or Daily to use them.")
+    warnings = goal_warnings(kcal, protein, carbs, fat, tolerance,
+                             mode="daily" if str(mode).lower() == "daily"
+                             else "per_meal")
     if not warnings:
         return "✅ **Goal check:** these goals are realistic for most recipes."
     return ("⚠️ **Goal check:** recipes will likely come back UNVERIFIED.\n\n"
@@ -1708,7 +1714,8 @@ def _targets_tab(app, app_state) -> None:
                 fat_in = gr.Number(value=initial_targets[4], minimum=0, label="Fat (g)")
             tolerance_in = gr.Slider(minimum=1, maximum=30, value=initial_targets[5], step=1,
                                      label="Tolerance (%)")
-            goal_check = gr.Markdown(goal_check_text(*initial_targets[1:]),
+            goal_check = gr.Markdown(goal_check_text(*initial_targets[1:],
+                                                     initial_targets[0]),
                                      elem_classes=["pantry-goal-check"])
             with gr.Row():
                 balance_btn = gr.Button("⚖️ Balance for Me", size="sm")
@@ -1779,16 +1786,16 @@ def _targets_tab(app, app_state) -> None:
                 return f"⚠️ ZIP saved, but store lookup failed: {exc}"
 
         def do_save_targets(mode_val, kcal, protein, carbs, fat, tolerance):
+            from pantry.targets import _num
             mode_map = {"Off": "none", "Per Meal": "per_meal", "Daily": "daily",
                         # older lowercase values
                         "disabled": "none", "per meal": "per_meal"}
             targets = MacroTargets(
                 mode=mode_map.get(mode_val or "Off", "none"),
-                values={"energy_kcal": float(kcal or 0),
-                        "protein_g": float(protein or 0),
-                        "carbs_g": float(carbs or 0),
-                        "fat_g": float(fat or 0)},
-                tolerance_pct=float(tolerance or 10),
+                # _num: negative, blank, NaN and infinity count as "not set"
+                values={"energy_kcal": _num(kcal), "protein_g": _num(protein),
+                        "carbs_g": _num(carbs), "fat_g": _num(fat)},
+                tolerance_pct=min(_num(tolerance) or 10.0, 100.0),
             )
             app_state.db.set_targets(targets.to_dict())
             if targets.mode == "none":
@@ -1806,10 +1813,11 @@ def _targets_tab(app, app_state) -> None:
                         f"Lower the calories or raise protein, carbs or fat "
                         f"(protein and carbs are 4 kcal per gram, fat is 9).")
             from pantry.targets import goal_warnings
-            if goal_warnings(kcal, protein, carbs, fat, tolerance):
+            if goal_warnings(kcal, protein, carbs, fat, tolerance,
+                             mode=targets.mode):
                 return ("⚠️ Saved, but most recipes will likely come back "
-                        "UNVERIFIED with these goals (see the goal check "
-                        "above). **⚖️ Balance for Me** fixes that.")
+                        "UNVERIFIED with these goals. The goal check above "
+                        "says why; **⚖️ Balance for Me** fixes the macros.")
             return (f"✅ Saved ({targets.mode}, {targets.tolerance_pct:g}% "
                     f"tolerance): {', '.join(parts)}.")
 
@@ -1837,31 +1845,35 @@ def _targets_tab(app, app_state) -> None:
         app.load(load_diet, None, [diet_rules_in, diet_avoid_in])
         save_zip_btn.click(do_save_zip, [zip_box], [zip_status])
         from pantry.targets import balance_carbs, suggest_balanced
-        goal_fields = [kcal_in, protein_in, carbs_in, fat_in, tolerance_in]
+        goal_fields = [kcal_in, protein_in, carbs_in, fat_in, tolerance_in,
+                       mode]
 
-        def fill_carbs(kcal, protein, carbs, fat, tolerance):
+        def fill_carbs(kcal, protein, carbs, fat, tolerance, mode_val):
             """Calories, protein or fat changed: carbs take up the rest."""
             new_carbs = balance_carbs(kcal, protein, fat)
             if new_carbs is None:
                 new_carbs = carbs
             return new_carbs, goal_check_text(kcal, protein, new_carbs, fat,
-                                              tolerance)
+                                              tolerance, mode_val)
 
-        def fill_calories(kcal, protein, carbs, fat, tolerance):
+        def fill_calories(kcal, protein, carbs, fat, tolerance, mode_val):
             """Carbs changed by hand: calories follow."""
-            new_kcal = round(sum(float(v or 0) * f for v, f in
+            from pantry.targets import _num
+            new_kcal = round(sum(_num(v) * f for v, f in
                                  ((protein, 4), (carbs, 4), (fat, 9))))
             new_kcal = new_kcal or kcal
             return new_kcal, goal_check_text(new_kcal, protein, carbs, fat,
-                                             tolerance)
+                                             tolerance, mode_val)
 
-        def do_balance(kcal, protein, carbs, fat, tolerance):
+        def do_balance(kcal, protein, carbs, fat, tolerance, mode_val):
+            from pantry.targets import _num
             v = suggest_balanced(kcal, protein, carbs, fat)
-            tolerance = max(float(tolerance or 0), 20)
+            tolerance = min(max(_num(tolerance), 20), 30)
             return (v["energy_kcal"], v["protein_g"], v["carbs_g"],
                     v["fat_g"], tolerance,
                     goal_check_text(v["energy_kcal"], v["protein_g"],
-                                    v["carbs_g"], v["fat_g"], tolerance))
+                                    v["carbs_g"], v["fat_g"], tolerance,
+                                    mode_val))
 
         # .input fires only on the user's own edits, so these don't loop.
         for box in (kcal_in, protein_in, fat_in):
@@ -1869,6 +1881,7 @@ def _targets_tab(app, app_state) -> None:
         carbs_in.input(fill_calories, goal_fields, [kcal_in, goal_check])
         tolerance_in.input(lambda *v: goal_check_text(*v), goal_fields,
                            [goal_check])
+        mode.input(lambda *v: goal_check_text(*v), goal_fields, [goal_check])
         balance_btn.click(do_balance, goal_fields,
                           [kcal_in, protein_in, carbs_in, fat_in,
                            tolerance_in, goal_check])
