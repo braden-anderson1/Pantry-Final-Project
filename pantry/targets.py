@@ -7,6 +7,7 @@ MEALS_PER_DAY so each serving aims at one meal's share of the day.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 MACRO_KEYS = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
@@ -96,23 +97,40 @@ def consistency_problem(targets: MacroTargets) -> str | None:
 
 
 # Share of calories a real recipe can hit (US Dietary Guidelines AMDR ranges
-# for adults, widened slightly). Outside these, the generator rarely lands
-# inside the tolerance: 10 g fat in a 600 kcal meal (15%) failed all 7
-# meal-plan recipes on 2026-11-30, because every protein in the kitchen
-# brought its own fat.
+# for adults: protein 10-35%, fat 20-35%, carbs 45-65%, widened slightly).
+# Outside these, the generator rarely lands inside the tolerance: 10 g fat in
+# a 600 kcal meal (15%) failed all 7 meal-plan recipes on 2026-11-30, because
+# every protein in the kitchen brought its own fat.
 FAT_SHARE_MIN, FAT_SHARE_MAX = 0.20, 0.40
-PROTEIN_SHARE_MAX = 0.35
+PROTEIN_SHARE_MIN, PROTEIN_SHARE_MAX = 0.10, 0.35
+CARB_SHARE_MAX = 0.65
+# One serving is one meal. Outside this range it's not a meal anyone cooks
+# (3000 kcal "per meal" was really a daily goal on 2026-12-01).
+MEAL_KCAL_MIN, MEAL_KCAL_MAX = 150.0, 2000.0
 # Below this many grams either side, the margin is smaller than normal
 # rounding in USDA data and recipe quantities.
 MIN_MARGIN_G = 3.0
 
 
 def _num(value) -> float:
+    """A usable goal number: positive and finite, else 0 (blank, text,
+    negative, NaN and infinity all count as "not set")."""
     try:
         value = float(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
-    return value if value > 0 else 0.0
+    if not math.isfinite(value) or value <= 0:
+        return 0.0
+    return min(value, 1_000_000.0)   # no goal is bigger; keeps maths finite
+
+
+def _meals(mode) -> int:
+    """Daily goals are split over MEALS_PER_DAY servings; per-meal are 1."""
+    return MEALS_PER_DAY if str(mode or "").lower() == "daily" else 1
+
+
+def _mode_off(mode) -> bool:
+    return str(mode or "").lower() in ("off", "none", "disabled")
 
 
 def balance_carbs(kcal, protein, fat) -> float | None:
@@ -126,11 +144,16 @@ def balance_carbs(kcal, protein, fat) -> float | None:
     return float(max(0, round(left / KCAL_PER_G["carbs_g"])))
 
 
-def goal_warnings(kcal, protein, carbs, fat, tolerance_pct) -> list[str]:
+def goal_warnings(kcal, protein, carbs, fat, tolerance_pct,
+                  mode="per_meal") -> list[str]:
     """Plain-language reasons recipes will likely come back UNVERIFIED.
-    Empty list = these goals are realistic."""
+    Empty list = these goals are realistic. ``mode`` is "per_meal" or
+    "daily" (daily goals are checked per meal, as verification does)."""
+    if _mode_off(mode):
+        return []
     kcal, protein, carbs, fat = map(_num, (kcal, protein, carbs, fat))
-    tol = _num(tolerance_pct) / 100.0
+    tol = min(_num(tolerance_pct), 100.0) / 100.0
+    meals = _meals(mode)
     out: list[str] = []
     implied = protein * 4 + carbs * 4 + fat * 9
     if kcal and implied and abs(implied - kcal) > kcal * tol + 25:
@@ -138,6 +161,19 @@ def goal_warnings(kcal, protein, carbs, fat, tolerance_pct) -> list[str]:
                    f"kcal, not {kcal:g}. Change calories or let carbs "
                    f"fill in.")
     total = kcal or implied
+    per_meal = total / meals
+    if per_meal > MEAL_KCAL_MAX:
+        if meals == 1:
+            out.append(f"{per_meal:,.0f} kcal is more than a normal meal. If "
+                       f"this is your whole day, switch Target Mode to "
+                       f"Daily (it's split over {MEALS_PER_DAY} meals).")
+        else:
+            out.append(f"{total:,.0f} kcal a day is {per_meal:,.0f} per meal, "
+                       f"more than a normal meal.")
+    elif 0 < per_meal < MEAL_KCAL_MIN:
+        out.append(f"{per_meal:,.0f} kcal per meal is a snack, not a meal. "
+                   + ("If this is per meal, switch Target Mode to Per Meal."
+                      if meals > 1 else "Most meals are 300-900 kcal."))
     if total and fat and fat * 9 / total < FAT_SHARE_MIN:
         out.append(f"Fat is only {fat * 9 / total:.0%} of calories. Almost "
                    f"every protein (beef, eggs, cheese) brings its own fat, "
@@ -150,29 +186,52 @@ def goal_warnings(kcal, protein, carbs, fat, tolerance_pct) -> list[str]:
         out.append(f"Protein is {protein * 4 / total:.0%} of calories. Over "
                    f"{PROTEIN_SHARE_MAX:.0%} needs very lean protein "
                    f"(chicken breast, egg whites) in every recipe.")
-    tight = [f"{name} ±{value * tol:.1f} g"
+    elif total and protein and protein * 4 / total < PROTEIN_SHARE_MIN:
+        out.append(f"Protein is only {protein * 4 / total:.0%} of calories. "
+                   f"Meat, eggs, beans and dairy all bring protein, so under "
+                   f"{PROTEIN_SHARE_MIN:.0%} is hard to hit. Try at least "
+                   f"{round(total * PROTEIN_SHARE_MIN / 4)} g.")
+    if total and carbs and carbs * 4 / total > CARB_SHARE_MAX:
+        out.append(f"Carbs are {carbs * 4 / total:.0%} of calories, more "
+                   f"than most recipes carry (rice and pasta dishes are "
+                   f"about 50-60%).")
+    tight = [f"{name} ±{value / meals * tol:.1f} g"
              for name, value in (("protein", protein), ("carbs", carbs),
                                  ("fat", fat))
-             if value and value * tol < MIN_MARGIN_G]
+             if value and value / meals * tol < MIN_MARGIN_G]
     if tight:
-        out.append(f"The {tol:.0%} margin is very narrow here "
-                   f"({', '.join(tight)}). Raise the tolerance to 20-25%.")
+        where = " per meal" if meals > 1 else ""
+        if tol < 0.25:
+            out.append(f"The {tol:.0%} margin is very narrow here "
+                       f"({', '.join(tight)}{where}). Raise the tolerance "
+                       f"to 20-25%.")
+        else:
+            out.append(f"Even at {tol:.0%}, the margin is only "
+                       f"{', '.join(tight)}{where} because these amounts are "
+                       f"small. Bigger goals are easier to hit.")
     return out
 
 
-def suggest_balanced(kcal, protein, carbs, fat) -> dict:
-    """Closest realistic goals: same calories, protein capped at 35% and fat
-    kept between 20% and 40% of calories, carbs fill the rest."""
+def suggest_balanced(kcal, protein, carbs, fat, mode="per_meal") -> dict:
+    """Closest realistic goals: same calories, protein kept between 10% and
+    35% and fat between 20% and 40% of calories, carbs fill the rest (and
+    stay at or under 65%). Calories are never changed: if they're the
+    problem (3000 "per meal"), the goal check says to switch the mode."""
     kcal, protein, carbs, fat = map(_num, (kcal, protein, carbs, fat))
     if not kcal:
         kcal = protein * 4 + carbs * 4 + fat * 9
     if not kcal:
         return {"energy_kcal": 0.0, "protein_g": protein,
                 "carbs_g": carbs, "fat_g": fat}
+    if protein * 4 / kcal < PROTEIN_SHARE_MIN:
+        protein = round(kcal * 0.20 / 4)
     protein = min(protein, float(int(kcal * PROTEIN_SHARE_MAX / 4)))
     if not fat or fat * 9 / kcal < FAT_SHARE_MIN:
         fat = round(kcal * 0.25 / 9)
     elif fat * 9 / kcal > FAT_SHARE_MAX:
-        fat = round(kcal * FAT_SHARE_MAX / 9)
+        fat = float(int(kcal * FAT_SHARE_MAX / 9))
+    if (kcal - protein * 4 - fat * 9) / kcal > CARB_SHARE_MAX:
+        protein = max(protein, round(kcal * 0.20 / 4))
+        fat = max(fat, round(kcal * 0.25 / 9))
     return {"energy_kcal": kcal, "protein_g": float(protein),
             "carbs_g": balance_carbs(kcal, protein, fat), "fat_g": float(fat)}
