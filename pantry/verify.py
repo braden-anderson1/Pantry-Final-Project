@@ -163,21 +163,53 @@ def _food_words(text) -> list[str]:
     return words
 
 
+# Words for the shape or amount, not the food: "bread loaf" is bread,
+# "head lettuce" is lettuce, "garlic cloves" is garlic. Live, "bread loaf"
+# matched "Lamb or mutton loaf" and "head lettuce" matched "Head cheese".
+_FORM_WORDS = {"loaf", "loave", "slice", "sliced", "clove", "head", "bunch",
+               "stalk", "sprig", "piece", "chunk", "fillet", "filet", "block",
+               "stick", "wedge", "leave", "of", "a", "an"}
+# Prepared dishes that share a food's name: "Potato patty", "Bread,
+# zucchini", "Pepper steak". Skipped unless the ingredient says so.
+_DISH_WORDS = {"patty", "soup", "pancake", "stewed", "muffin", "cake",
+               "cupcake", "pie", "cobbler", "crisp", "strudel", "bread",
+               "flour", "gnocchi", "tot", "casserole", "salad", "sandwich",
+               "pickled", "fried", "breaded", "battered", "guacamole",
+               "steak", "dressing", "sauce", "chip", "baby", "formula",
+               "frozen", "canned", "dried", "wilted", "puree", "juice",
+               "candied", "glazed", "dip", "spread"}
+
+
+def usda_query(name) -> str:
+    """The food to search USDA for: notes and shape words dropped
+    ("bread loaf" -> "bread", "garlic cloves" -> "garlic"). Keeps the name
+    when it's nothing but a shape word."""
+    text = clean_query(name)
+    words = text.split()
+    kept = [w for w in words if _food_words(w)[:1] and
+            _food_words(w)[0] not in _FORM_WORDS]
+    return " ".join(kept) if kept else text
+
+
 def rank_usda_foods(name, foods: list[dict]) -> list[dict]:
     """USDA search hits, most relevant first, dropping hits that don't name
-    the food. The last word of the ingredient is the food itself ("head
-    lettuce" -> lettuce), so a hit must contain it. Generic entries come
-    before branded, then the hits naming more of the words; ties keep USDA's
-    order."""
-    query = _food_words(clean_query(name))
+    the food. The last real word of the ingredient is the food itself
+    ("head lettuce" -> lettuce), so a hit must contain it. Order: generic
+    before branded; hits naming more of the words; plain foods before
+    prepared dishes ("Potato patty"); fewest extra words in the main name
+    ("Potatoes, raw" before "Potato pancake"); raw before cooked unless the
+    ingredient says cooked; then USDA's order."""
+    query = _food_words(usda_query(name))
     if not query:
         return list(foods)
     head = query[-1]
+    wants_cooked = any(w in ("cooked", "fried", "roasted", "baked", "boiled",
+                             "grilled") for w in query)
     described = [(i, f, _food_words(f.get("description")))
                  for i, f in enumerate(foods)]
     if not any(head in desc for _, _, desc in described):
-        # "garlic cloves": the last word is a unit, not the food. Then any
-        # hit naming one of the words will do.
+        # The last word matched nothing: any hit naming one of the words
+        # will do.
         head = None
     scored = []
     for index, food, desc in described:
@@ -185,15 +217,38 @@ def rank_usda_foods(name, foods: list[dict]) -> list[dict]:
         if (head is not None and head not in desc) or matched == 0:
             continue
         first_part = _food_words(str(food.get("description") or "").split(",")[0])
+        dish = sum(1 for w in set(desc) if w in _DISH_WORDS and w not in query)
+        extra = sum(1 for w in first_part if w not in query)
         scored.append((
             1 if food.get("data_type") == "Branded" else 0,
             -matched,
-            0 if (head or query[-1]) in first_part else 1,
+            dish,
+            extra,
+            0 if ("raw" in desc) != wants_cooked else 1,
             index,
             food,
         ))
-    scored.sort(key=lambda row: row[:4])
+    scored.sort(key=lambda row: row[:6])
     return [row[-1] for row in scored]
+
+
+def _search_usda(usda_client, name) -> list[dict]:
+    """Generic entries first (15 of them), all types if none fit."""
+    import inspect
+    from pantry.clients.usda import GENERIC_TYPES
+    query = usda_query(name)
+    try:
+        params = inspect.signature(usda_client.search_foods).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "data_types" in params:
+        foods = rank_usda_foods(name, usda_client.search_foods(
+            query, page_size=15, data_types=GENERIC_TYPES))
+        if foods:
+            return foods
+        return rank_usda_foods(name, usda_client.search_foods(
+            query, page_size=15))
+    return rank_usda_foods(name, usda_client.search_foods(query, page_size=5))
 
 
 def compute_macro_totals(ingredients: list[dict], servings: int, usda_client):
@@ -225,16 +280,11 @@ def compute_macro_totals(ingredients: list[dict], servings: int, usda_client):
                 for k in MACRO_FIELDS:
                     total[k] += row[k] or 0.0
                 continue
-        foods = usda_client.search_foods(name, page_size=5)
-        if not foods:
-            errors.append(f"no USDA food match for '{name}'")
-            continue
-        # Most relevant first: USDA ranks loosely, so "head lettuce" returned
-        # "Head cheese" and "jalapeño peppers" returned "Pepper steak" first.
-        # Entries that don't name the food itself are skipped. Then generic
-        # (Foundation / SR Legacy / Survey) before branded: branded hits
-        # often lack calories ("GREEN ONIONS" brand had none live).
-        foods = rank_usda_foods(name, foods)
+        # Most relevant first: USDA ranks loosely ("head lettuce" ->
+        # "Head cheese", "potato" -> "Potato patty"), so hits that don't name
+        # the food are skipped and plain generic entries come first. Branded
+        # hits often lack calories ("GREEN ONIONS" brand had none live).
+        foods = _search_usda(usda_client, name)
         if not foods:
             errors.append(f"no USDA food match for '{name}'")
             continue

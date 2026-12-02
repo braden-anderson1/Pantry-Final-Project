@@ -7,6 +7,7 @@ database (confirm_rows). All errors here are user-friendly and recoverable.
 from __future__ import annotations
 
 import base64
+import re
 import io
 
 from PIL import Image, ImageOps
@@ -86,7 +87,7 @@ def image_to_data_url(path: str, max_side: int = 1024) -> str:
 
 def normalize_candidate(row: dict) -> dict:
     """Coerce one vision/editor row into clean inventory fields."""
-    name = specific_name(_clean_text(row.get("name")))
+    name = tidy_name(specific_name(_clean_text(row.get("name"))))
 
     def to_float(value):
         """A usable amount, or None. Negative or non-finite amounts ("-5 lb")
@@ -150,6 +151,61 @@ def specific_name(name: str) -> str:
     return inner
 
 
+_CONTAINERS = (r"bottles?|cartons?|containers?|jars?|cans?|tins?|bags?|boxes|"
+               r"box|packs?|packages?|packets?|tubs?|shakers?|pouch(?:es)?")
+# Notes about where/how it sits in the photo, not what it is:
+# "(lying down)", "(third one)", "(small)", "(label partially visible...)".
+_PHOTO_NOTE = re.compile(
+    r"\s*\((?:lying|standing|top|bottom|left|right|back|front|first|second|"
+    r"third|another|other|small|large|big|half|opened|open|partially|label|"
+    r"behind|in the|on the|near)[^()]*\)", re.IGNORECASE)
+
+
+def tidy_name(name: str) -> str:
+    """Drop photo notes and packaging from a scanned name, so recipes can
+    match it: "orange juice carton (lying down)" -> "orange juice",
+    "tomato sauce in plastic container" -> "tomato sauce",
+    "bag of tortilla chips" -> "tortilla chips". Names that are only a
+    container ("can") are kept as they are."""
+    text = _PHOTO_NOTE.sub("", str(name or "")).strip()
+    tidy = re.sub(rf"^(?:a |an )?(?:plastic |glass |paper |metal )?"
+                  rf"(?:{_CONTAINERS}|loaf|loaves) of\s+", "", text,
+                  flags=re.IGNORECASE)
+    tidy = re.sub(rf"\s+(?:in (?:an? )?(?:plastic |glass |paper |metal )?)?"
+                  rf"(?:{_CONTAINERS})$", "", tidy, flags=re.IGNORECASE)
+    return tidy.strip() or text
+
+
+def _merge_key(row: dict) -> tuple:
+    words = re.findall(r"[a-z0-9]+", str(row.get("name") or "").lower())
+    if words and words[-1].endswith("s") and len(words[-1]) > 3 \
+            and not words[-1].endswith("ss"):
+        words[-1] = words[-1][:-1]
+    return (" ".join(w for w in words if w not in ("whole", "fresh")),
+            str(row.get("unit") or "").lower().rstrip("s"),
+            row.get("storage"))
+
+
+def merge_duplicates(rows: list[dict]) -> list[dict]:
+    """One row per item: the same food, unit and storage seen in two photos
+    ("eggs" + "whole eggs", "orange juice" + "orange juice bottle") becomes
+    one row with the amounts added and the soonest "days left" kept."""
+    merged: dict[tuple, dict] = {}
+    for row in rows:
+        key = _merge_key(row)
+        if key not in merged:
+            merged[key] = dict(row)
+            continue
+        keep = merged[key]
+        a, b = keep.get("quantity"), row.get("quantity")
+        keep["quantity"] = (a or 0) + (b or 0) if (a is not None or
+                                                    b is not None) else None
+        days = [d for d in (keep.get("days_left"), row.get("days_left"))
+                if d is not None]
+        keep["days_left"] = min(days) if days else None
+    return list(merged.values())
+
+
 def _clean_text(value) -> str:
     """blank-safe text for names/units/storage (NaN from pandas is blank)."""
     import math
@@ -198,7 +254,7 @@ def scan_by_storage(clients, photos_by_storage: dict, max_side: int = 1024
             if storage in STORAGE_VALUES:
                 candidate["storage"] = storage
             results.append(candidate)
-    return results
+    return merge_duplicates(results)
 
 
 def confirm_rows(rows: list[dict], db, source: str = "scan") -> tuple[int, int]:

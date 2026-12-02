@@ -27,6 +27,9 @@ def clean_query(query: str) -> str:
     text = re.sub(r"[^\w\s'-]", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
+# Generic (non-branded) USDA entries: one row per food, with calories.
+GENERIC_TYPES = ("Foundation", "SR Legacy", "Survey (FNDDS)")
+
 SEARCH_TTL = 30 * 86400
 NUTRIENT_TTL = 90 * 86400
 
@@ -76,13 +79,29 @@ class USDAClient:
         except HttpError as exc:
             raise USDAError(str(exc)) from exc
 
-    def search_foods(self, query: str, page_size: int = 5) -> list[dict]:
-        """Search foods by name; returns [{fdc_id, description, data_type, brand}]."""
+    def search_foods(self, query: str, page_size: int = 5,
+                     data_types: tuple[str, ...] | None = None) -> list[dict]:
+        """Search foods by name; returns [{fdc_id, description, data_type, brand}].
+
+        ``data_types`` limits the search, e.g. GENERIC_TYPES: for everyday
+        foods ("ground beef", "butter", "bread") the unfiltered top 15 were
+        all store brands on 2026-12-01. If USDA rejects the filter, the
+        search is retried without it.
+        """
         self._require_key()
         query = clean_query(query)
         if not query:
             return []
-        key = f"search:{page_size}:{query.lower()}"
+        if data_types:
+            try:
+                return self._search(query, page_size, data_types)
+            except USDAError:
+                pass
+        return self._search(query, page_size, None)
+
+    def _search(self, query: str, page_size: int, data_types) -> list[dict]:
+        types = ",".join(data_types or ())
+        key = f"search:{page_size}:{query.lower()}" + (f":{types}" if types else "")
         if self.cache is not None:
             hit = self.cache.get_json("usda", key)
             if hit is not None:
@@ -90,6 +109,7 @@ class USDAClient:
         url = (
             f"{API_ROOT}/foods/search?api_key={self.api_key}"
             f"&query={quote(query)}&pageSize={page_size}"
+            + (f"&dataType={quote(types)}" if types else "")
         )
         data = self._get(url).json()
         foods = [
