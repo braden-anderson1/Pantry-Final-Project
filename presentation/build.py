@@ -42,6 +42,9 @@ for sid in ORDER:
     if sid == 'cover': h = posh.cover(h)
     if sid == 'thanks': h = posh.thanks(h)
     if sid == 'live': h = posh.live(h)
+    for fn in set(re.findall(r'src="demo-photos/([\w-]+\.jpg)"', h)):
+        b64 = base64.b64encode(open(os.path.join(HERE, 'demo-photos', fn), 'rb').read()).decode()
+        h = h.replace(f'src="demo-photos/{fn}"', f'src="data:image/jpeg;base64,{b64}"')
     slides.append(h)
 
 assert '/_blob/' not in ''.join(slides)
