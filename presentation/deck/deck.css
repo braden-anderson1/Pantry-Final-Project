@@ -130,6 +130,7 @@ h1, h2, h3 { font-family: 'Playfair Display', Georgia, serif; margin: 0; }
 .tl-date { font-size: 24px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--gold-deep); margin: 0; }
 .tl-head { font-family: 'Playfair Display', Georgia, serif; font-size: 36px; line-height: 1.2; font-weight: 700; color: var(--ink); margin: 12px 0 0; }
 .tl-who { font-size: 26px; color: var(--muted); margin: 12px 0 0; }
+.tl-role { font-size: 20px; font-weight: 600; letter-spacing: .5px; color: var(--gold-deep); margin: 8px 0 0; line-height: 1.35; }
 .changed { margin-top: 64px; background: var(--ink); border-radius: 20px; padding: 36px 44px; box-sizing: border-box; }
 .changed-label { font-size: 24px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: var(--gold); margin: 0; }
 .changed-text { font-size: 30px; line-height: 1.45; color: var(--cream); margin: 12px 0 0; }
