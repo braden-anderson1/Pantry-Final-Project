@@ -91,12 +91,12 @@ def appstack(notes):
 <p class="eyebrow">App software, APIs and models</p>
 <h2 class="title">What makes Pantry work</h2>
 <div class="arch rise" style="--i:0">{''.join(svg)}{groups}{nodes}</div>
-<div class="sim-bar arch-bar"><button class="ix sim-btn" id="trace-run">▶ Trace one recipe</button><p class="sim-status" id="trace-status">Two models on the class server, two live APIs, and our own code in the middle.</p></div>
+<p class="arch-caption rise" style="--i:1">Two models on the class server, two live APIs, and our own code in the middle: <b>the model writes, our Python decides.</b></p>
 <aside>{notes}</aside>
 </section>'''
 
 
-APPSTACK_NOTES = """SPEAKER 2 — about 40 seconds. Click “Trace one recipe” as you start; each step holds about 4.5 seconds (about 35 seconds in all), so talk over it. Click the button again to pause or resume.
+APPSTACK_NOTES = """SPEAKER 2 — about 35 seconds.
 Here’s what makes Pantry work. You use a Gradio interface, written in Python. In the middle is our own code, the verification engine.
 On the right are the GenAI parts. Two models run on the class GPU server: Qwen3.6-35B, which reads photos and writes recipes as structured JSON, and Nemotron embeddings, which match names like “scallions” and “green onions”. Below them are two live data APIs: USDA for nutrition and Kroger for prices. Everything you save lives in SQLite.
 The key design choice is the middle box: our Python does all the math and all the checking. The model never sets a calorie count or a price."""
@@ -223,7 +223,8 @@ section.active .cover-title .dot { animation: chIn .9s cubic-bezier(.2,.8,.2,1) 
 .an-label { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--gold-deep); }
 .an-title { margin: 4px 0 0; font-family: 'Playfair Display', Georgia, serif; font-size: 30px; font-weight: 700; line-height: 1.1; color: var(--ink); }
 .an-sub { margin: 6px 0 0; font-size: 20px; line-height: 1.3; color: var(--muted); }
-.arch-bar { bottom: 64px; }
+.arch-caption { margin: 28px 0 0; font-size: 26px; color: var(--muted); }
+.arch-caption b { color: var(--text); }
 
 /* build stack */
 .bs-stats { display: flex; gap: 0; margin-top: 44px; border-top: 1px solid rgba(207,184,124,.35); border-bottom: 1px solid rgba(207,184,124,.35); }

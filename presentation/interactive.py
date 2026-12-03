@@ -11,6 +11,7 @@ TIMELINE = [
     ("Nov 30 AM · Lucas, Jack", "Lucas matched the app to our proposal and fixed 19 bugs (PR #3). Jack’s bug bash fixed amounts, units and pricing."),
     ("Nov 30 PM · Lucas, Jack, Marco", "Lucas: Cook Now preferences, diet and allergy rules, I Cooked This, dark mode. Jack: the CU-colors redesign, cookbook and source links. Marco: loading screen, goal checks, Home 1-2-3 path, Balance for Me."),
     ("Dec 1 · Marco", "Marco’s PR #7: goals checked by meal mode, ingredients re-weighted to hit goals, better USDA matching, de-duplicated scans."),
+    ("Dec 2 · Jack", "Jack built this presentation with Claude Code from our repo, docs and git history, and planned the live demo with Marco."),
 ]
 
 FIXES = [
