@@ -168,6 +168,41 @@ h1, h2, h3 { font-family: 'Playfair Display', Georgia, serif; margin: 0; }
 .live-dot { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: #E0533D; margin-right: 18px; vertical-align: -2px; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
+/* sources: split layout */
+.src-split { flex: 1; display: grid; grid-template-columns: 640px 1fr; gap: 88px; align-items: center; }
+.src-title { font-size: 88px; line-height: 1.02; font-weight: 700; color: var(--ink); margin: 20px 0 0; }
+.src-lede { font-size: 30px; line-height: 1.45; color: var(--muted); margin: 32px 0 0; }
+.src-foot { font-size: 24px; line-height: 1.45; color: var(--muted); margin: 40px 0 0; padding-top: 24px; border-top: 2px solid var(--line); }
+.src-foot b { color: var(--text); }
+.src-list { display: flex; flex-direction: column; border-top: 2px solid var(--ink); }
+.src-row { display: flex; align-items: center; gap: 28px; padding: 20px 8px; border-bottom: 1px solid var(--line); transition: background .2s; }
+.src-row:hover { background: rgba(207,184,124,.14); }
+.src-tag { flex-shrink: 0; width: 112px; text-align: center; font-size: 17px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; padding: 7px 0; border-radius: 999px; }
+.src-tag.data { background: var(--ink); color: var(--gold); }
+.src-tag.img { background: var(--gold); color: var(--ink); }
+.src-tag.app { background: transparent; color: var(--muted); border: 2px solid var(--line); }
+.src-name { margin: 0; font-family: 'Playfair Display', Georgia, serif; font-size: 34px; font-weight: 700; color: var(--ink); line-height: 1.15; }
+.src-name a { text-decoration: underline; text-decoration-color: var(--gold); text-decoration-thickness: 3px; text-underline-offset: 6px; color: inherit; }
+.src-what { margin: 4px 0 0; font-size: 24px; color: var(--muted); }
+
+/* contributions: CRediT matrix */
+.credit-matrix { width: 100%; margin-top: 36px; border-collapse: collapse; table-layout: fixed; }
+.credit-matrix th.cm-role { width: 640px; }
+.credit-matrix th { font-family: 'Playfair Display', Georgia, serif; font-size: 32px; font-weight: 700; color: var(--ink); text-align: center; padding: 0 0 14px; transition: color .2s; }
+.credit-matrix th span { display: block; font-family: 'Inter', Arial, sans-serif; font-size: 18px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.credit-matrix td { height: 52px; text-align: center; border-top: 1px solid var(--line); position: relative; transition: background .2s; }
+.credit-matrix td.cm-role { white-space: nowrap; text-align: left; font-size: 26px; font-weight: 700; color: var(--text); padding-right: 24px; }
+.credit-matrix td.cm-role span { font-size: 20px; font-weight: 400; color: var(--muted); margin-left: 14px; }
+.credit-matrix td[data-m]::after { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); vertical-align: middle; }
+.credit-matrix td.on::after { width: 28px; height: 28px; background: var(--gold); box-shadow: 0 0 0 5px rgba(207,184,124,.25); }
+.credit-matrix .cm-present td { border-top: 2px solid var(--ink); font-size: 22px; font-weight: 700; color: var(--gold-deep); height: 60px; }
+.credit-matrix .cm-present td::after { display: none; }
+.credit-matrix .cm-present td.cm-role { color: var(--text); font-size: 26px; }
+.credit-matrix .sel { background: rgba(207,184,124,.18); }
+.credit-matrix th.sel { color: var(--gold-deep); background: none; }
+.cm-detail { margin: 24px 0 0; font-size: 26px; line-height: 1.4; color: var(--muted); min-height: 36px; }
+.cm-detail b { color: var(--text); }
+
 /* ===== showpiece slides ===== */
 
 section.dark::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay; z-index: 0;

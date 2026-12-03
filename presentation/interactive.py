@@ -62,11 +62,9 @@ def enhance(sid, h):
     if sid == 'backup':
         h = h.replace('<img ', '<img class="ix zoomable" title="Click to enlarge" ')
 
-    if sid == 'sources':
-        h = h.replace('USDA FoodData Central', '<a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a>', 1)
-        h = h.replace('the Kroger Products API', 'the <a href="https://developer.kroger.com/" target="_blank" rel="noopener">Kroger Products API</a>', 1)
-        h = h.replace('the U.S. EPA', 'the <a href="https://www.epa.gov/sustainable-management-food" target="_blank" rel="noopener">U.S. EPA</a>', 1)
-        h = h.replace('Adobe Stock’s free collection', '<a href="https://stock.adobe.com/free" target="_blank" rel="noopener">Adobe Stock’s free collection</a>', 1)
+    if sid == 'credits':
+        h = h.replace('<th data-m=', '<th class="ix" tabindex="0" data-m=')
+        h = h.replace('testing their code.</p>', 'testing their code. <b>Click a name to see what they built.</b></p>')
 
     if sid == 'live':
         h = h.replace('<div class="cover-rule rise" style="--i:3"></div>',
@@ -108,6 +106,8 @@ a:hover { color: var(--gold-deep); }
 .tl-item { cursor: pointer; padding: 12px 12px 16px; margin: -12px; border-radius: 14px; transition: background .2s; }
 .tl-item:hover { background: rgba(207,184,124,.18); }
 .tl-item.sel { background: rgba(207,184,124,.32); }
+.credit-matrix th.ix { cursor: pointer; }
+.credit-matrix th.ix:hover { color: var(--gold-deep); }
 .changed-text { transition: opacity .2s; }
 
 /* testing fixes */
@@ -224,6 +224,27 @@ JS = r'''
   document.querySelectorAll('[data-tl]').forEach(x => {
     x.addEventListener('click', () => pickTL(x));
     x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.stopPropagation(); pickTL(x); } });
+  });
+
+  // credits: click a name to see what they built
+  const BUILT = [
+    'Braden built the first working version with Hermes Agent: photo scan, recipe, verify and shopping list.',
+    'Jack ran the bug bashes and accuracy fixes, redesigned the interface in CU colors, and wrote the docs and this deck.',
+    'Lucas matched the app to our proposal, checked Kroger live, and built diet rules, I Cooked This and dark mode.',
+    'Marco built the loading screen, goal checks, the guided Home path, Balance for Me and the USDA fixes.',
+    'Ethan ran the first QA pass with Hermes Agent, reproduced 8 bugs and fixed them.'];
+  const cmd = document.getElementById('cm-detail');
+  const cmDefault = cmd ? cmd.innerHTML : '';
+  function pickMember(m) {
+    const was = document.querySelector('.credit-matrix th.sel');
+    document.querySelectorAll('.credit-matrix .sel').forEach(x => x.classList.remove('sel'));
+    if (was && was.dataset.m === m) { cmd.innerHTML = cmDefault; return; }
+    document.querySelectorAll(`.credit-matrix [data-m="${m}"]`).forEach(x => x.classList.add('sel'));
+    cmd.textContent = BUILT[+m];
+  }
+  document.querySelectorAll('.credit-matrix th[data-m]').forEach(th => {
+    th.addEventListener('click', () => pickMember(th.dataset.m));
+    th.addEventListener('keydown', e => { if (e.key === 'Enter') { e.stopPropagation(); pickMember(th.dataset.m); } });
   });
 
   // testing: reveal fixes

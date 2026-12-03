@@ -177,6 +177,41 @@ h1, h2, h3 { font-family: 'Playfair Display', Georgia, serif; margin: 0; }
 .live-dot { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: #E0533D; margin-right: 18px; vertical-align: -2px; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
+/* sources: split layout */
+.src-split { flex: 1; display: grid; grid-template-columns: 640px 1fr; gap: 88px; align-items: center; }
+.src-title { font-size: 88px; line-height: 1.02; font-weight: 700; color: var(--ink); margin: 20px 0 0; }
+.src-lede { font-size: 30px; line-height: 1.45; color: var(--muted); margin: 32px 0 0; }
+.src-foot { font-size: 24px; line-height: 1.45; color: var(--muted); margin: 40px 0 0; padding-top: 24px; border-top: 2px solid var(--line); }
+.src-foot b { color: var(--text); }
+.src-list { display: flex; flex-direction: column; border-top: 2px solid var(--ink); }
+.src-row { display: flex; align-items: center; gap: 28px; padding: 20px 8px; border-bottom: 1px solid var(--line); transition: background .2s; }
+.src-row:hover { background: rgba(207,184,124,.14); }
+.src-tag { flex-shrink: 0; width: 112px; text-align: center; font-size: 17px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; padding: 7px 0; border-radius: 999px; }
+.src-tag.data { background: var(--ink); color: var(--gold); }
+.src-tag.img { background: var(--gold); color: var(--ink); }
+.src-tag.app { background: transparent; color: var(--muted); border: 2px solid var(--line); }
+.src-name { margin: 0; font-family: 'Playfair Display', Georgia, serif; font-size: 34px; font-weight: 700; color: var(--ink); line-height: 1.15; }
+.src-name a { text-decoration: underline; text-decoration-color: var(--gold); text-decoration-thickness: 3px; text-underline-offset: 6px; color: inherit; }
+.src-what { margin: 4px 0 0; font-size: 24px; color: var(--muted); }
+
+/* contributions: CRediT matrix */
+.credit-matrix { width: 100%; margin-top: 36px; border-collapse: collapse; table-layout: fixed; }
+.credit-matrix th.cm-role { width: 640px; }
+.credit-matrix th { font-family: 'Playfair Display', Georgia, serif; font-size: 32px; font-weight: 700; color: var(--ink); text-align: center; padding: 0 0 14px; transition: color .2s; }
+.credit-matrix th span { display: block; font-family: 'Inter', Arial, sans-serif; font-size: 18px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.credit-matrix td { height: 52px; text-align: center; border-top: 1px solid var(--line); position: relative; transition: background .2s; }
+.credit-matrix td.cm-role { white-space: nowrap; text-align: left; font-size: 26px; font-weight: 700; color: var(--text); padding-right: 24px; }
+.credit-matrix td.cm-role span { font-size: 20px; font-weight: 400; color: var(--muted); margin-left: 14px; }
+.credit-matrix td[data-m]::after { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); vertical-align: middle; }
+.credit-matrix td.on::after { width: 28px; height: 28px; background: var(--gold); box-shadow: 0 0 0 5px rgba(207,184,124,.25); }
+.credit-matrix .cm-present td { border-top: 2px solid var(--ink); font-size: 22px; font-weight: 700; color: var(--gold-deep); height: 60px; }
+.credit-matrix .cm-present td::after { display: none; }
+.credit-matrix .cm-present td.cm-role { color: var(--text); font-size: 26px; }
+.credit-matrix .sel { background: rgba(207,184,124,.18); }
+.credit-matrix th.sel { color: var(--gold-deep); background: none; }
+.cm-detail { margin: 24px 0 0; font-size: 26px; line-height: 1.4; color: var(--muted); min-height: 36px; }
+.cm-detail b { color: var(--text); }
+
 
 /* ---- standalone player ---- */
 html, body { margin: 0; height: 100%; background: #0B0A08; overflow: hidden; }
@@ -220,6 +255,8 @@ a:hover { color: var(--gold-deep); }
 .tl-item { cursor: pointer; padding: 12px 12px 16px; margin: -12px; border-radius: 14px; transition: background .2s; }
 .tl-item:hover { background: rgba(207,184,124,.18); }
 .tl-item.sel { background: rgba(207,184,124,.32); }
+.credit-matrix th.ix { cursor: pointer; }
+.credit-matrix th.ix:hover { color: var(--gold-deep); }
 .changed-text { transition: opacity .2s; }
 
 /* testing fixes */
@@ -447,7 +484,7 @@ body.laser { cursor: none; } body.laser #laser { display: block; }
 <h2 class="title">All eight tabs, one real kitchen</h2>
 <div class="cards">
 <div class="card rise" style="--i:0">
-<p class="demo-who">[Demo A]</p>
+<p class="demo-who">Jack</p>
 <h3>Stock it and cook tonight</h3>
 <ol class="demo-steps">
 <li>Home: the 1-2-3 path</li>
@@ -456,7 +493,7 @@ body.laser { cursor: none; } body.laser #laser { display: block; }
 </ol>
 </div>
 <div class="card rise" style="--i:1">
-<p class="demo-who">[Demo B]</p>
+<p class="demo-who">Marco</p>
 <h3>Goals, a week and a restaurant dish</h3>
 <ol class="demo-steps">
 <li>Targets &amp; Budget: Balance for Me, an allergy</li>
@@ -475,7 +512,7 @@ body.laser { cursor: none; } body.laser #laser { display: block; }
 <p class="cover-lede rise" style="--i:2">Switching to the app, running live on the class server.</p>
 <div class="cover-rule rise" style="--i:3"></div>
 <p class="rise" style="--i:3;margin:40px 0 0"><a class="ix open-app" href="http://127.0.0.1:7860" target="_blank" rel="noopener">Open Pantry ↗</a></p>
-<p class="cover-members rise" style="--i:4">[Demo A] &amp; [Demo B]</p>
+<p class="cover-members rise" style="--i:4">Jack Collins &amp; Marco Schanz</p>
 <p class="app-status rise" style="--i:5" id="app-status"><span class="sd"></span><span id="app-status-text">Checking for Pantry…</span></p><p class="cover-date rise" style="--i:6">About 5 minutes · <a href="#" class="ix" id="open-backup">backup screenshots (B)</a></p>
 </div>
 
@@ -487,32 +524,31 @@ body.laser { cursor: none; } body.laser #laser { display: block; }
 <div class="sim-bar arch-bar"><button class="ix sim-btn" id="trace-run">▶ Trace one recipe</button><p class="sim-status" id="trace-status">Two models on the class server, two live APIs, and our own code in the middle.</p></div>
 
 </section>
+<section id="sources">
+<div class="src-split">
+<div class="src-intro rise" style="--i:0">
+<p class="eyebrow">Sources</p>
+<h2 class="src-title">Every number has a source<span class="gold-deep">.</span></h2>
+<p class="src-lede">The AI never makes up a fact or a figure. Data comes from public sources, the pictures are licensed or our own, and the app itself is original.</p>
+<p class="src-foot">All linked in the app under <b>Help → How Pantry Works</b>, and listed in <b>docs/SOURCES.md</b>.</p>
+</div>
+<div class="src-list">
+<div class="src-row rise" style="--i:1"><span class="src-tag data">Data</span><div><p class="src-name"><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a></p><p class="src-what">Nutrition per 100 g for every ingredient</p></div></div>
+<div class="src-row rise" style="--i:2"><span class="src-tag data">Data</span><div><p class="src-name"><a href="https://developer.kroger.com/" target="_blank" rel="noopener">Kroger Products API</a></p><p class="src-what">Live prices at your nearest store</p></div></div>
+<div class="src-row rise" style="--i:3"><span class="src-tag data">Data</span><div><p class="src-name"><a href="https://www.epa.gov/sustainable-management-food" target="_blank" rel="noopener">U.S. EPA</a></p><p class="src-what">The $3,000 food-waste figure on slide 2</p></div></div>
+<div class="src-row rise" style="--i:4"><span class="src-tag img">Images</span><div><p class="src-name"><a href="https://stock.adobe.com/free" target="_blank" rel="noopener">Adobe Stock, free collection</a></p><p class="src-what">The photo banner on each tab</p></div></div>
+<div class="src-row rise" style="--i:5"><span class="src-tag img">Images</span><div><p class="src-name">ChatGPT</p><p class="src-what">The cookbook cover; the screenshots are our own</p></div></div>
+<div class="src-row rise" style="--i:6"><span class="src-tag app">Apps</span><div><p class="src-name">None</p><p class="src-what">Built from scratch, not from any other app’s design</p></div></div>
+</div>
+</div>
+
+</section>
 <section id="buildstack" class="dark">
 <p class="eyebrow">Build stack · AI coding tools</p>
 <h2 class="title">Five people, three AIs, six days</h2>
 <div class="bs-stats"><div class="bs-stat rise" style="--i:0"><p class="bs-num" data-count="54">54</p><p class="bs-cap">commits in 6 days</p></div><div class="bs-stat rise" style="--i:1"><p class="bs-num" data-count="47">47</p><p class="bs-cap">co-written with Claude</p></div><div class="bs-stat rise" style="--i:2"><p class="bs-num" data-count="526">526</p><p class="bs-cap">automated tests</p></div><div class="bs-stat rise" style="--i:3"><p class="bs-num" data-count="7345">7,345</p><p class="bs-cap">lines of app code</p></div></div>
 <div class="bs-tools"><div class="bs-tool claude rise" style="--i:4"><p class="bs-tool-name">Claude Code</p><div class="bs-chips"><span class="chip"><i>Harness</i>Claude Code</span><span class="chip"><i>Model</i>Claude Opus 5.5</span></div><p class="bs-who">Jack · Lucas · Marco</p><p class="bs-what">Bug bashes, new features, the redesign, tests and docs</p></div><div class="bs-tool hermes rise" style="--i:5"><p class="bs-tool-name">Hermes Agent</p><div class="bs-chips"><span class="chip"><i>Harness</i>Hermes Agent</span><span class="chip"><i>Model</i>DeepSeek-V4-Flash-0731</span></div><p class="bs-who">Braden · Ethan</p><p class="bs-what">The first working build, then the QA pass and its fixes, on the class server</p></div><div class="bs-tool gpt rise" style="--i:6"><p class="bs-tool-name">ChatGPT</p><div class="bs-chips"><span class="chip"><i>Harness</i>ChatGPT app</span><span class="chip"><i>Model</i>OpenAI</span></div><p class="bs-who">Jack</p><p class="bs-what">The “Pantry: The Cookbook” cover image on the Saved tab</p></div></div>
 <div class="bs-meta rise" style="--i:8"><span class="spark">✦</span><p><b>This deck, too.</b> Written and coded in Claude Code from our repo, docs and git history, including every animation you’ve seen. Full record: <b>docs/AI_USAGE.md</b></p></div>
-
-</section>
-<section id="sources">
-<p class="eyebrow">Sources</p>
-<h2 class="title">Where the data and pictures come from</h2>
-<div class="cards">
-<div class="card rise" style="--i:0">
-<h3>Data</h3>
-<p class="body"><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> for nutrition, the <a href="https://developer.kroger.com/" target="_blank" rel="noopener">Kroger Products API</a> for prices, and the <a href="https://www.epa.gov/sustainable-management-food" target="_blank" rel="noopener">U.S. EPA</a> for the food-waste figure</p>
-</div>
-<div class="card rise" style="--i:1">
-<h3>Pictures</h3>
-<p class="body">Tab photos from <a href="https://stock.adobe.com/free" target="_blank" rel="noopener">Adobe Stock’s free collection</a>, the cookbook cover made with ChatGPT, and our own screenshots</p>
-</div>
-<div class="card rise" style="--i:2">
-<h3>Apps we copied</h3>
-<p class="body">None. Pantry was built from scratch, with no other app’s design or screenshots as a starting point</p>
-</div>
-</div>
-<p class="footnote rise" style="--i:3">Every source is linked in the app (Help → How Pantry Works) and listed in <b>docs/SOURCES.md</b></p>
 
 </section>
 <section id="process">
@@ -576,17 +612,21 @@ body.laser { cursor: none; } body.laser #laser { display: block; }
 
 </section>
 <section id="credits">
-<p class="eyebrow">Contributions (CRediT roles)</p>
+<p class="eyebrow">Contributions · CRediT taxonomy</p>
 <h2 class="title">Who did what</h2>
-<table class="stack-table credit-table rise" style="--i:0">
-<tr><th style="width:15%">Member</th><th style="width:27%">CRediT roles</th><th style="width:40%">What they built</th><th style="width:18%">Presentation</th></tr>
-<tr><td><b>Braden Anderson</b></td><td>Software, Methodology</td><td>First working build and app structure</td><td>[Role]</td></tr>
-<tr><td><b>Jack Collins</b></td><td>Validation, Visualization, Writing</td><td>Bug bashes, accuracy fixes, UI redesign, docs, slide deck</td><td>[Role]</td></tr>
-<tr><td><b>Lucas Schanz</b></td><td>Software, Validation</td><td>Proposal alignment, live Kroger checks, diet rules, I Cooked This, dark mode</td><td>[Role]</td></tr>
-<tr><td><b>Marco Schanz</b></td><td>Software, Validation</td><td>Loading screen, goal checks, Home path, Balance for Me, USDA fixes</td><td>[Role]</td></tr>
-<tr><td><b>Ethan Steinmetz</b></td><td>Investigation, Validation</td><td>QA report and its 8 fixes</td><td>[Role]</td></tr>
+<table class="credit-matrix rise" style="--i:0">
+<tr class="cm-head"><th class="cm-role"></th><th class="ix" tabindex="0" data-m="0">Braden<span>Anderson</span></th><th class="ix" tabindex="0" data-m="1">Jack<span>Collins</span></th><th class="ix" tabindex="0" data-m="2">Lucas<span>Schanz</span></th><th class="ix" tabindex="0" data-m="3">Marco<span>Schanz</span></th><th class="ix" tabindex="0" data-m="4">Ethan<span>Steinmetz</span></th></tr>
+<tr><td class="cm-role">Conceptualization<span>the idea and proposal</span></td><td data-m="0" class="on"></td><td data-m="1" class="on"></td><td data-m="2" class="on"></td><td data-m="3" class="on"></td><td data-m="4" class="on"></td></tr>
+<tr><td class="cm-role">Software<span>writing the app</span></td><td data-m="0" class="on"></td><td data-m="1" class="on"></td><td data-m="2" class="on"></td><td data-m="3" class="on"></td><td data-m="4"></td></tr>
+<tr><td class="cm-role">Methodology<span>how the app is built</span></td><td data-m="0" class="on"></td><td data-m="1"></td><td data-m="2"></td><td data-m="3"></td><td data-m="4"></td></tr>
+<tr><td class="cm-role">Investigation<span>the first QA pass</span></td><td data-m="0"></td><td data-m="1"></td><td data-m="2"></td><td data-m="3"></td><td data-m="4" class="on"></td></tr>
+<tr><td class="cm-role">Validation<span>testing and bug fixing</span></td><td data-m="0"></td><td data-m="1" class="on"></td><td data-m="2" class="on"></td><td data-m="3" class="on"></td><td data-m="4" class="on"></td></tr>
+<tr><td class="cm-role">Visualization<span>the interface design</span></td><td data-m="0"></td><td data-m="1" class="on"></td><td data-m="2"></td><td data-m="3"></td><td data-m="4"></td></tr>
+<tr><td class="cm-role">Writing, original draft<span>docs and this deck</span></td><td data-m="0"></td><td data-m="1" class="on"></td><td data-m="2"></td><td data-m="3"></td><td data-m="4"></td></tr>
+<tr><td class="cm-role">Writing, review<span>reviewing each other’s work</span></td><td data-m="0" class="on"></td><td data-m="1" class="on"></td><td data-m="2" class="on"></td><td data-m="3" class="on"></td><td data-m="4" class="on"></td></tr>
+<tr class="cm-present"><td class="cm-role">Presents</td><td data-m="0">[Role]</td><td data-m="1">Live demo</td><td data-m="2">[Role]</td><td data-m="3">Live demo</td><td data-m="4">[Role]</td></tr>
 </table>
-<p class="footnote rise" style="--i:1">All five: Conceptualization (the proposal) and Writing – review</p>
+<p class="cm-detail rise" style="--i:1" id="cm-detail">Built with AI agents, so “Software” means directing, reviewing and testing their code. <b>Click a name to see what they built.</b></p>
 
 </section>
 <section id="lessons">
@@ -650,7 +690,7 @@ body.laser { cursor: none; } body.laser #laser { display: block; }
 <div id="laser"></div>
 <div id="hud"><span id="count"></span> · <kbd>←</kbd><kbd>→</kbd> move · <kbd>F</kbd> full screen · <kbd>N</kbd> speaker notes · <kbd>S</kbd> speaker window · <kbd>L</kbd> laser · <button onclick="toggleOverview()">O</button> all slides</div>
 <script>
-const NOTES = ["SPEAKER 1 — about 15 seconds.\nHi, we’re Group D, and this is Pantry: an AI cooking app that starts from what’s already in your kitchen and checks every recipe against your inventory, USDA nutrition and real Kroger prices.\nRun of show: [Speaker 1] frames it, [Demo A] and [Demo B] show it live, [Speaker 2] covers the stacks and sources, [Speaker 3] covers how we built and tested it.", "SPEAKER 1 — about 30 seconds.\nFood waste at home comes down to two things: we forget what we have, and we don’t know what to make with it. The EPA puts it at almost three thousand dollars a year for a family of four.\nRecipe apps start from a recipe, not your fridge. And a chatbot will happily add ingredients you don’t have and guess at macros and prices. That matters if you track protein or a grocery budget.", "SPEAKER 1 — about 30 seconds.\nPantry flips the order. You photograph your fridge, freezer or pantry, a vision model lists what it sees, and you confirm the list.\nThen you can cook tonight, plan up to a week with one shopping list, or photograph a restaurant dish and get a home version.\nThe key idea: the AI writes the recipe, but our code checks every ingredient, calorie and price against real data.", "SPEAKER 1 — about 35 seconds, then hand to the demo. Click “Run a recipe through the checks” as you start: it takes about 30 seconds and its captions follow what you say below. Click it again to pause or resume.\nThe model, Qwen on the class server, writes the recipe as structured data. Our code then checks it: is every ingredient and amount in your kitchen, are the macros right per USDA, what does it cost at your nearest Kroger, and does it respect your diet, allergies and goals.\nIf a check fails, the AI gets the exact errors and tries again, up to three times. If it still fails, you see it marked UNVERIFIED with every problem listed.\nNow [Demo A] and [Demo B] will show you the real thing.", "DEMO SCRIPT — 5 minutes max (Demo A 2.5, Demo B 2.5). [Speaker 1] shows this slide for ~5 seconds, then moves to the next slide (the hand-off cue). BEFORE CLASS: start the app (.venv/bin/python run.py, open http://127.0.0.1:7860), check the Help tab shows every service connected, stock the kitchen with 6–8 items, keep a fridge photo and a restaurant dish photo on the desktop. Recipes take 10–40 s and Reverse Engineer about 30 s: start the action, then talk while the gold loading card runs.\n[DEMO A] ~2.5 min\n1. Home: “Pantry guides you in three steps. The gold card is your next step, and it shows what you have and what to use soon.”\n2. Inventory: drop the fridge photo in 🧊 Fridge, click Scan Photos. “The vision model lists what it sees; we fix anything wrong, then save.” Save, scroll to My Kitchen: “Cards by fridge, freezer and pantry; red means use it within two days.”\n3. Cook Now: pick a Base Protein (“it only offers what we actually have”), tick Use What Spoils First, click Make Me a Recipe. Point at the report: ✅ inventory, macros from USDA, price from Kroger, cost per serving. “None of these numbers came from the AI.”\n[DEMO B] ~2.5 min\n4. Targets & Budget: type goals that can’t add up, show the goal check warning, click ⚖️ Balance for Me. Add “peanuts” to Never Use: “allergies are hard rules, checked in code on every recipe.”\n5. Meal Plan: 3 days, click Plan My Meals, then Build Shopping List. “Three different dishes, one list, minus what we have, grouped by aisle.”\n6. Reverse Engineer: upload the dish photo, click Make It at Home. “It identifies the dish, writes a home version, says clearly it’s an approximation, and lists what to buy.” While it runs (~30 s):\n7. Saved: “Every recipe and plan we keep lands in our cookbook.” Help: “Every service shows connected, and every number links to its source.” Then back to Reverse Engineer for the result.\nIF THE WI-FI OR CLASS SERVER FAILS: narrate the same steps over the screenshots in docs/images (in the HTML deck, press B on the next slide).", "HAND-OFF CUE — leave this on screen while the demo laptop takes over the projector.\nBEFORE CLASS: double-click “Start Pantry” on the Desktop (or run .venv/bin/python run.py in the repo). The pill on this slide turns green when the app is running.\n[Speaker 1]: “Enough slides. [Demo A] and [Demo B] are going to show you Pantry running live.”\n[Demo A]: click “Open Pantry ↗” (or switch to the browser tab already open on the Home tab) and start step 1 of the script in the previous slide’s notes.\nWhen the demo ends, come back to this tab and press → for App Stack.\nIf the app or class server won’t respond within about 15 seconds, don’t troubleshoot live: press B for the backup screenshots and narrate the same steps.", "SPEAKER 2 — about 40 seconds. Click “Trace one recipe” as you start; each step holds about 4.5 seconds (about 35 seconds in all), so talk over it. Click the button again to pause or resume.\nHere’s what makes Pantry work. You use a Gradio interface, written in Python. In the middle is our own code, the verification engine.\nOn the right are the GenAI parts. Two models run on the class GPU server: Qwen3.6-35B, which reads photos and writes recipes as structured JSON, and Nemotron embeddings, which match names like “scallions” and “green onions”. Below them are two live data APIs: USDA for nutrition and Kroger for prices. Everything you save lives in SQLite.\nThe key design choice is the middle box: our Python does all the math and all the checking. The model never sets a calorie count or a price.", "SPEAKER 2 — about 35 seconds.\nFive people, three AI tools, six days. 54 commits, and 47 of them were co-written with Claude.\nJack, Lucas and Marco worked in Claude Code, the harness, with Claude Opus 5.5 as the model: bug bashes, features, the redesign, tests and docs. Braden and Ethan used Hermes Agent with DeepSeek-V4-Flash on the class server for the first working build and the QA pass. And ChatGPT made one image, the cookbook cover.\nAnd since this is an AI class: this deck was built the same way. Claude Code wrote it from our repo, our docs and our git history, including the animations you’ve seen. Every AI contribution is listed in docs/AI_USAGE.md.", "SPEAKER 2 — about 25 seconds.\nOur data comes from USDA FoodData Central for nutrition, the Kroger API for prices, and the EPA for the food-waste figure.\nTab photos are from Adobe Stock’s free collection, the cookbook cover was made with ChatGPT, and screenshots are our own.\nWe didn’t base Pantry on any existing app; it was built from scratch. Every source is linked in the app’s Help tab.\n[TEAM: before submitting, add each Adobe Stock photo’s ID or link to docs/SOURCES.md.]", "SPEAKER 3 — about 35 seconds.\nBraden used Hermes to get the first working build up on November 27. On the 29th Ethan ran a QA pass and fixed eight bugs.\nOn the 30th Lucas lined the app up with our proposal and Jack ran a bug bash; that afternoon Lucas added diet rules and I Cooked This, Jack redesigned the interface, and Marco added the loading screen and goal checks. On December 1st Marco added goal fitting and fixed USDA matching.\nCompared with the proposal, we shipped the stretch goal, Reverse Engineer, plus features we hadn’t planned. That’s 54 commits and 7 merged pull requests.", "SPEAKER 3 — about 35 seconds.\nWe tested in layers: 526 automated tests with the APIs faked, a live smoke test against the real servers, end-to-end runs, clicking through every tab, and bad input on purpose. All 87 bugs we found are logged in docs/BUG_LOG.md.\nThe worst bugs only showed up with live data: a recipe using 300 grams of chicken when we had 100, gluten-free bread priced as hummus, and a “tomatoes” allergy that didn’t block “tomato”. All three passed the automated tests.", "SPEAKER 3 — about 25 seconds.\nUsing CRediT roles: Braden wrote the first build and structure. Ethan ran the first QA pass. Lucas aligned the app with the proposal and built diet rules, I Cooked This and dark mode. Marco built the loading screen, goal checks, the Home path and Balance for Me. Jack ran the bug bashes, redesigned the interface, and wrote the docs and this deck. All five of us wrote the proposal and reviewed each other’s work.\n[TEAM: fill in the Presentation column and confirm everyone agrees with their roles.]", "SPEAKER 3 — about 35 seconds.\nFour lessons. Passing tests isn’t the same as working, so we checked every fix in the real app. Review AI code like a teammate’s: it once broke the Home buttons and once crashed startup, and a teammate caught both. Make the AI prove its claims, the same rule the app follows. And five people on one codebase worked because of separate branches, small pull requests and one shared bug log.\nNext time we’d test with live data from day one, and agree on the plan before everyone branched off.", "SPEAKER 3 — about 30 seconds.\nPantry has real limits. It needs the class server, and Reverse Engineer takes about 30 seconds. Diet rules match names only, so cilantro and coriander aren’t linked. Spoil dates from a scan are guesses. With no goals set, portions get big. Kroger multi-packs can overstate cost. And phone screens are cramped.\nNext we’d add barcode scanning, spoil reminders, more stores and a real phone layout.", "SPEAKER 3 — about 10 seconds, then open Q&A (3 minutes; Q&A is on top of the 10–12 minutes).\nThat’s Pantry. The code, docs and full bug log are on GitHub at the link on screen. We’re happy to take questions.\nLikely questions:\n- “How do you stop the AI making things up?” → the verify loop (Speaker 1 or Demo A).\n- “Why not just use ChatGPT?” → it can’t see your kitchen and doesn’t check its numbers against USDA or Kroger.\n- “What would you do with more time?” → the next-steps list.\n- “How did five people split the work?” → the contributions slide."];
+const NOTES = ["SPEAKER 1 — about 15 seconds.\nHi, we’re Group D, and this is Pantry: an AI cooking app that starts from what’s already in your kitchen and checks every recipe against your inventory, USDA nutrition and real Kroger prices.\nRun of show: [Speaker 1] frames it, Jack and Marco show it live, [Speaker 2] covers the stacks and sources, [Speaker 3] covers how we built and tested it.", "SPEAKER 1 — about 30 seconds.\nFood waste at home comes down to two things: we forget what we have, and we don’t know what to make with it. The EPA puts it at almost three thousand dollars a year for a family of four.\nRecipe apps start from a recipe, not your fridge. And a chatbot will happily add ingredients you don’t have and guess at macros and prices. That matters if you track protein or a grocery budget.", "SPEAKER 1 — about 30 seconds.\nPantry flips the order. You photograph your fridge, freezer or pantry, a vision model lists what it sees, and you confirm the list.\nThen you can cook tonight, plan up to a week with one shopping list, or photograph a restaurant dish and get a home version.\nThe key idea: the AI writes the recipe, but our code checks every ingredient, calorie and price against real data.", "SPEAKER 1 — about 35 seconds, then hand to the demo. Click “Run a recipe through the checks” as you start: it takes about 30 seconds and its captions follow what you say below. Click it again to pause or resume.\nThe model, Qwen on the class server, writes the recipe as structured data. Our code then checks it: is every ingredient and amount in your kitchen, are the macros right per USDA, what does it cost at your nearest Kroger, and does it respect your diet, allergies and goals.\nIf a check fails, the AI gets the exact errors and tries again, up to three times. If it still fails, you see it marked UNVERIFIED with every problem listed.\nNow Jack and Marco will show you the real thing.", "DEMO SCRIPT — 5 minutes max (Jack 2.5, Marco 2.5). [Speaker 1] shows this slide for ~5 seconds, then moves to the next slide (the hand-off cue). BEFORE CLASS: start the app (.venv/bin/python run.py, open http://127.0.0.1:7860), check the Help tab shows every service connected, stock the kitchen with 6–8 items, keep a fridge photo and a restaurant dish photo on the desktop. Recipes take 10–40 s and Reverse Engineer about 30 s: start the action, then talk while the gold loading card runs.\nJACK ~2.5 min\n1. Home: “Pantry guides you in three steps. The gold card is your next step, and it shows what you have and what to use soon.”\n2. Inventory: drop the fridge photo in 🧊 Fridge, click Scan Photos. “The vision model lists what it sees; we fix anything wrong, then save.” Save, scroll to My Kitchen: “Cards by fridge, freezer and pantry; red means use it within two days.”\n3. Cook Now: pick a Base Protein (“it only offers what we actually have”), tick Use What Spoils First, click Make Me a Recipe. Point at the report: ✅ inventory, macros from USDA, price from Kroger, cost per serving. “None of these numbers came from the AI.”\nMARCO ~2.5 min\n4. Targets & Budget: type goals that can’t add up, show the goal check warning, click ⚖️ Balance for Me. Add “peanuts” to Never Use: “allergies are hard rules, checked in code on every recipe.”\n5. Meal Plan: 3 days, click Plan My Meals, then Build Shopping List. “Three different dishes, one list, minus what we have, grouped by aisle.”\n6. Reverse Engineer: upload the dish photo, click Make It at Home. “It identifies the dish, writes a home version, says clearly it’s an approximation, and lists what to buy.” While it runs (~30 s):\n7. Saved: “Every recipe and plan we keep lands in our cookbook.” Help: “Every service shows connected, and every number links to its source.” Then back to Reverse Engineer for the result.\nIF THE WI-FI OR CLASS SERVER FAILS: narrate the same steps over the screenshots in docs/images (in the HTML deck, press B on the next slide).", "HAND-OFF CUE — leave this on screen while the demo laptop takes over the projector.\nBEFORE CLASS: double-click “Start Pantry” on the Desktop (or run .venv/bin/python run.py in the repo). The pill on this slide turns green when the app is running.\n[Speaker 1]: “Enough slides. Jack and Marco are going to show you Pantry running live.”\nJack: click “Open Pantry ↗” (or switch to the browser tab already open on the Home tab) and start step 1 of the script in the previous slide’s notes.\nWhen the demo ends, come back to this tab and press → for App Stack.\nIf the app or class server won’t respond within about 15 seconds, don’t troubleshoot live: press B for the backup screenshots and narrate the same steps.", "SPEAKER 2 — about 40 seconds. Click “Trace one recipe” as you start; each step holds about 4.5 seconds (about 35 seconds in all), so talk over it. Click the button again to pause or resume.\nHere’s what makes Pantry work. You use a Gradio interface, written in Python. In the middle is our own code, the verification engine.\nOn the right are the GenAI parts. Two models run on the class GPU server: Qwen3.6-35B, which reads photos and writes recipes as structured JSON, and Nemotron embeddings, which match names like “scallions” and “green onions”. Below them are two live data APIs: USDA for nutrition and Kroger for prices. Everything you save lives in SQLite.\nThe key design choice is the middle box: our Python does all the math and all the checking. The model never sets a calorie count or a price.", "SPEAKER 2 — about 25 seconds.\nOne rule runs through Pantry: every number has a source. Nutrition comes from USDA FoodData Central, prices from the Kroger API, and the food-waste figure we opened with from the EPA.\nThe tab photos are from Adobe Stock’s free collection, the cookbook cover was made with ChatGPT, and the screenshots are our own. We didn’t base Pantry on any existing app; it was built from scratch.\nEvery one of these is linked inside the app, under Help.\n[TEAM: before submitting, add each Adobe Stock photo’s ID or link to docs/SOURCES.md.]", "SPEAKER 2 — about 35 seconds.\nFive people, three AI tools, six days. 54 commits, and 47 of them were co-written with Claude.\nJack, Lucas and Marco worked in Claude Code, the harness, with Claude Opus 5.5 as the model: bug bashes, features, the redesign, tests and docs. Braden and Ethan used Hermes Agent with DeepSeek-V4-Flash on the class server for the first working build and the QA pass. And ChatGPT made one image, the cookbook cover.\nAnd since this is an AI class: this deck was built the same way. Claude Code wrote it from our repo, our docs and our git history, including the animations you’ve seen. Every AI contribution is listed in docs/AI_USAGE.md.", "SPEAKER 3 — about 35 seconds.\nBraden used Hermes to get the first working build up on November 27. On the 29th Ethan ran a QA pass and fixed eight bugs.\nOn the 30th Lucas lined the app up with our proposal and Jack ran a bug bash; that afternoon Lucas added diet rules and I Cooked This, Jack redesigned the interface, and Marco added the loading screen and goal checks. On December 1st Marco added goal fitting and fixed USDA matching.\nCompared with the proposal, we shipped the stretch goal, Reverse Engineer, plus features we hadn’t planned. That’s 54 commits and 7 merged pull requests.", "SPEAKER 3 — about 35 seconds.\nWe tested in layers: 526 automated tests with the APIs faked, a live smoke test against the real servers, end-to-end runs, clicking through every tab, and bad input on purpose. All 87 bugs we found are logged in docs/BUG_LOG.md.\nThe worst bugs only showed up with live data: a recipe using 300 grams of chicken when we had 100, gluten-free bread priced as hummus, and a “tomatoes” allergy that didn’t block “tomato”. All three passed the automated tests.", "SPEAKER 3 — about 25 seconds.\nHere’s who did what, using the CRediT taxonomy. All five of us shaped the idea and reviewed each other’s work. Braden set up how the app is built with the first working version; Lucas, Marco and Jack wrote most of the software after that; Ethan ran the first QA investigation; and four of us tested and fixed bugs. Jack also designed the interface and wrote the docs and this deck. Jack and Marco ran the live demo you just saw.\n[TEAM: fill in the remaining Presents cells and confirm everyone agrees with their roles.]", "SPEAKER 3 — about 35 seconds.\nFour lessons. Passing tests isn’t the same as working, so we checked every fix in the real app. Review AI code like a teammate’s: it once broke the Home buttons and once crashed startup, and a teammate caught both. Make the AI prove its claims, the same rule the app follows. And five people on one codebase worked because of separate branches, small pull requests and one shared bug log.\nNext time we’d test with live data from day one, and agree on the plan before everyone branched off.", "SPEAKER 3 — about 30 seconds.\nPantry has real limits. It needs the class server, and Reverse Engineer takes about 30 seconds. Diet rules match names only, so cilantro and coriander aren’t linked. Spoil dates from a scan are guesses. With no goals set, portions get big. Kroger multi-packs can overstate cost. And phone screens are cramped.\nNext we’d add barcode scanning, spoil reminders, more stores and a real phone layout.", "SPEAKER 3 — about 10 seconds, then open Q&A (3 minutes; Q&A is on top of the 10–12 minutes).\nThat’s Pantry. The code, docs and full bug log are on GitHub at the link on screen. We’re happy to take questions.\nLikely questions:\n- “How do you stop the AI making things up?” → the verify loop (Speaker 1 or Jack).\n- “Why not just use ChatGPT?” → it can’t see your kitchen and doesn’t check its numbers against USDA or Kroger.\n- “What would you do with more time?” → the next-steps list.\n- “How did five people split the work?” → the contributions slide."];
 const slides = [...document.querySelectorAll('#stage > section')];
 const stage = document.getElementById('stage');
 const notesEl = document.getElementById('notes');
@@ -800,6 +840,27 @@ addEventListener('click', e => {
   document.querySelectorAll('[data-tl]').forEach(x => {
     x.addEventListener('click', () => pickTL(x));
     x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.stopPropagation(); pickTL(x); } });
+  });
+
+  // credits: click a name to see what they built
+  const BUILT = [
+    'Braden built the first working version with Hermes Agent: photo scan, recipe, verify and shopping list.',
+    'Jack ran the bug bashes and accuracy fixes, redesigned the interface in CU colors, and wrote the docs and this deck.',
+    'Lucas matched the app to our proposal, checked Kroger live, and built diet rules, I Cooked This and dark mode.',
+    'Marco built the loading screen, goal checks, the guided Home path, Balance for Me and the USDA fixes.',
+    'Ethan ran the first QA pass with Hermes Agent, reproduced 8 bugs and fixed them.'];
+  const cmd = document.getElementById('cm-detail');
+  const cmDefault = cmd ? cmd.innerHTML : '';
+  function pickMember(m) {
+    const was = document.querySelector('.credit-matrix th.sel');
+    document.querySelectorAll('.credit-matrix .sel').forEach(x => x.classList.remove('sel'));
+    if (was && was.dataset.m === m) { cmd.innerHTML = cmDefault; return; }
+    document.querySelectorAll(`.credit-matrix [data-m="${m}"]`).forEach(x => x.classList.add('sel'));
+    cmd.textContent = BUILT[+m];
+  }
+  document.querySelectorAll('.credit-matrix th[data-m]').forEach(th => {
+    th.addEventListener('click', () => pickMember(th.dataset.m));
+    th.addEventListener('keydown', e => { if (e.key === 'Enter') { e.stopPropagation(); pickMember(th.dataset.m); } });
   });
 
   // testing: reveal fixes

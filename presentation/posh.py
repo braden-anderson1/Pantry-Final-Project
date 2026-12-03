@@ -159,8 +159,8 @@ def live(h):
 
 LIVE_NOTES = """HAND-OFF CUE — leave this on screen while the demo laptop takes over the projector.
 BEFORE CLASS: double-click “Start Pantry” on the Desktop (or run .venv/bin/python run.py in the repo). The pill on this slide turns green when the app is running.
-[Speaker 1]: “Enough slides. [Demo A] and [Demo B] are going to show you Pantry running live.”
-[Demo A]: click “Open Pantry ↗” (or switch to the browser tab already open on the Home tab) and start step 1 of the script in the previous slide’s notes.
+[Speaker 1]: “Enough slides. Jack and Marco are going to show you Pantry running live.”
+Jack: click “Open Pantry ↗” (or switch to the browser tab already open on the Home tab) and start step 1 of the script in the previous slide’s notes.
 When the demo ends, come back to this tab and press → for App Stack.
 If the app or class server won’t respond within about 15 seconds, don’t troubleshoot live: press B for the backup screenshots and narrate the same steps."""
 

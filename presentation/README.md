@@ -50,8 +50,9 @@ Styles are in `deck/deck.css`. The interactive extras live in
 the build-stack slide and the photo slides. The photo comes from
 `pantry/assets/home.jpg`, and screenshots from `docs/images/`.
 
-**Placeholders to fill in:** `[Speaker 1–3]` and `[Demo A]/[Demo B]` in the
-notes and the demo slides, and `[Role]` on the contributions slide.
+**Placeholders to fill in:** `[Speaker 1–3]` in the speaker
+notes, and the three `[Role]` cells on the contributions slide. Jack and Marco
+run the live demo.
 
 **PDF/PPTX for Canvas:** Jack keeps a matching copy of this deck on claude.ai
 that exports to PowerPoint and PDF. Once the text is final here, ask Jack to
